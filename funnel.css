@@ -279,7 +279,7 @@ img { max-width: 100%; display: block; }
 .mini-offer i { font-style: normal; color: var(--accent); font-weight: 700; font-size: 14px; margin-top: 6px; }
 .tag { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; }
 .tag-free { background: #e3f6e9; color: #1d9a4e; }
-.tag-soon { background: #fff0e0; color: #d97a1a; }
+.tag-soon { background: #fff0e0; color: #a35200; } /* 2026-11-16: 대비 2.78→4.99 (WCAG 1.4.3 4.5:1) */
 .tag-sale { background: #e6ebfb; color: var(--accent); }
 
 /* 진행 방식 타임라인 */
@@ -663,3 +663,10 @@ img { max-width: 100%; display: block; }
 .biz-footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--line); text-align: center; }
 .biz-footer p { margin: 4px 0; font-size: 12px; line-height: 1.6; color: var(--ink-dim); }
 .biz-footer a { color: var(--ink-dim); text-decoration: underline; }
+
+/* ===== 2026-11-16: 큰 제목(h1) 모양 그대로 · 폰에서 버튼 높이 44px(권장) ===== */
+h1.title-block { margin: 0; font: inherit; color: inherit; letter-spacing: inherit; }
+@media (max-width: 640px) {
+    .btn-nav, .chip-btn { min-height: 44px; display: inline-flex; align-items: center; }
+    .nav-logo { min-height: 44px; display: inline-flex; align-items: center; }
+}
