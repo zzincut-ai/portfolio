@@ -7,5 +7,20 @@
   "background_color": "#f6f7f9",
   "theme_color": "#1f5eff",
   "lang": "ko",
-  "icons": [{ "src": "../favicon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
+  "icons": [
+    {
+      "src": "../assets/logo/favicon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../assets/logo/favicon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "id": "/z/",
+  "description": "찐컷 — 방·글·사진·물음"
 }

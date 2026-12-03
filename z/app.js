@@ -138,3 +138,6 @@
   db.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") { room = null; route(); } });
   route();
 })();
+
+// 폰 「앱 설치」(홈 화면·앱 서랍에 찐컷 아이콘) — 캐시 없는 최소 워커
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
