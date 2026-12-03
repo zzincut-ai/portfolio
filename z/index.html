@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#1f5eff">
+<title>찐컷</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="../favicon.png">
+<style>
+  :root { --blue:#1f5eff; --ink:#16181d; --mute:#6b7280; --line:#e5e7eb; --bg:#f6f7f9; --me:#e8efff; --warn:#b45309; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font-family: Pretendard, "Noto Sans KR", system-ui, sans-serif; color:var(--ink); background:var(--bg); display:flex; flex-direction:column; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:12px 16px; display:flex; align-items:center; gap:10px; }
+  header h1 { font-size:17px; margin:0; flex:1; }
+  header button { border:0; background:none; color:var(--blue); font-size:15px; padding:6px; }
+  #beat { font-size:12px; color:var(--warn); padding:6px 16px; background:#fff7ed; display:none; }
+  main { flex:1; overflow-y:auto; padding:12px 16px 20px; }
+  .hide { display:none !important; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:8px; }
+  .card small { color:var(--mute); display:block; margin-top:4px; }
+  .tag { display:inline-block; font-size:11px; font-weight:700; color:#fff; background:var(--blue); border-radius:6px; padding:2px 6px; margin-right:6px; }
+  .tag.직접 { background:#0f766e; } .tag.첫수 { background:#b91c1c; }
+  .room { display:flex; justify-content:space-between; align-items:center; font-size:16px; font-weight:600; }
+  h2 { font-size:13px; color:var(--mute); margin:16px 0 8px; font-weight:600; }
+  .msg { max-width:86%; padding:10px 12px; border-radius:14px; margin:6px 0; white-space:pre-wrap; word-break:break-word; font-size:15px; line-height:1.5; }
+  .msg.me { background:var(--me); margin-left:auto; border-bottom-right-radius:4px; }
+  .msg.bot { background:#fff; border:1px solid var(--line); border-bottom-left-radius:4px; margin-left:14px; }
+  .msg small { display:block; color:var(--mute); font-size:11px; margin-top:4px; }
+  footer { background:#fff; border-top:1px solid var(--line); padding:8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .row { display:flex; gap:6px; align-items:flex-end; }
+  textarea { flex:1; resize:none; border:1px solid var(--line); border-radius:12px; padding:10px; font:inherit; max-height:120px; }
+  .btn { border:0; border-radius:12px; padding:10px 12px; font-size:15px; background:var(--blue); color:#fff; min-width:44px; min-height:44px; }
+  .btn.ghost { background:#eef1f6; color:var(--ink); }
+  .btn.on { background:#b91c1c; color:#fff; }
+  .opts { display:flex; gap:12px; align-items:center; font-size:12px; color:var(--mute); padding:4px 4px 6px; }
+  form.login { max-width:340px; margin:60px auto; display:flex; flex-direction:column; gap:10px; }
+  form.login input { border:1px solid var(--line); border-radius:12px; padding:12px; font:inherit; }
+  #err { color:#b91c1c; font-size:13px; min-height:18px; }
+</style>
+</head>
+<body>
+<header>
+  <button id="back" class="hide" aria-label="뒤로">‹ 방</button>
+  <h1 id="title">찐컷</h1>
+  <button id="out" class="hide">나가기</button>
+</header>
+<div id="beat"></div>
+
+<main id="v-login" class="hide">
+  <form class="login" id="login">
+    <input id="email" type="email" autocomplete="username" placeholder="이메일" required>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required>
+    <button class="btn" type="submit">들어가기</button>
+    <div id="err"></div>
+  </form>
+</main>
+
+<main id="v-home" class="hide">
+  <h2>방</h2>
+  <div id="rooms"></div>
+  <h2>네가 정할 것 · 직접 할 것</h2>
+  <div id="board"></div>
+</main>
+
+<main id="v-room" class="hide"><div id="thread"></div></main>
+
+<footer id="composer" class="hide">
+  <div class="opts">
+    <label><input type="checkbox" id="private"> 사적(기록 안 함)</label>
+    <label><input type="checkbox" id="speak" checked> 답 읽어 주기</label>
+    <span id="state"></span>
+  </div>
+  <div class="row">
+    <button class="btn ghost" id="photo" type="button" aria-label="사진">사진</button>
+    <input id="file" type="file" accept="image/*" class="hide">
+    <textarea id="text" rows="1" placeholder="지시나 물음을 적어"></textarea>
+    <button class="btn ghost" id="mic" type="button" aria-label="말하기">말</button>
+    <button class="btn" id="send" type="button">보냄</button>
+  </div>
+</footer>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

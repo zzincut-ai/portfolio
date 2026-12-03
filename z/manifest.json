@@ -1,0 +1,11 @@
+{
+  "name": "찐컷",
+  "short_name": "찐컷",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#1f5eff",
+  "lang": "ko",
+  "icons": [{ "src": "../favicon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
+}

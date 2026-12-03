@@ -8,5 +8,6 @@ Disallow: /y/
 Disallow: /tt/
 Disallow: /n/
 Disallow: /d/
+Disallow: /z/
 
 Sitemap: https://zzincut.com/sitemap.xml
