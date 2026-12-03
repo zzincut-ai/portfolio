@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https://*.supabase.co; manifest-src 'self'; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#1f5eff">
 <title>찐컷</title>
 <link rel="manifest" href="manifest.json">
@@ -29,6 +29,7 @@
   .msg { max-width:86%; padding:10px 12px; border-radius:14px; margin:6px 0; white-space:pre-wrap; word-break:break-word; font-size:15px; line-height:1.5; }
   .msg.me { background:var(--me); margin-left:auto; border-bottom-right-radius:4px; }
   .msg.bot { background:#fff; border:1px solid var(--line); border-bottom-left-radius:4px; margin-left:14px; }
+  .msg img.photo { display:block; max-width:100%; max-height:360px; border-radius:10px; margin-bottom:6px; cursor:zoom-in; }
   .msg small { display:block; color:var(--mute); font-size:11px; margin-top:4px; }
   footer { background:#fff; border-top:1px solid var(--line); padding:8px 10px calc(8px + env(safe-area-inset-bottom)); }
   .row { display:flex; gap:6px; align-items:flex-end; }

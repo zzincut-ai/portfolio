@@ -59,11 +59,24 @@
     if (seen.has(m.id + ":" + m.status)) return;
     let node = document.getElementById("m" + m.id);
     if (!node) { node = el("div", "msg " + (m.role === "bot" ? "bot" : "me")); node.id = "m" + m.id; $("thread").append(node); }
-    node.replaceChildren(document.createTextNode((m.kind === "photo" ? "[사진] " : "") + m.body));
+    node.replaceChildren(document.createTextNode((m.kind === "photo" && !m.file_path ? "[사진] " : "") + m.body));
+    if (m.kind === "photo" && m.file_path) showPhoto(node, m.file_path);
     const mark = m.role === "bot" ? "" : ({ "새것": "보냄", "처리중": "PC가 보는 중", "끝": "✅ " + (m.note || ""), "못함": "⚠️ " + (m.note || "") }[m.status] || "");
     node.append(el("small", "", [fmt(m.created_at), m.private ? "사적" : "", mark].filter(Boolean).join(" · ")));
     seen.add(m.id + ":" + m.status);
     if (m.role === "bot" && waitingAsk.has(m.parent)) { waitingAsk.delete(m.parent); say(m.body); }
+  }
+
+  // 사진 보이기(12/3 준범 「PC에서도 보게」) — 비공개 저장통이라 1시간짜리 서명 주소로만 연다
+  const photoUrl = new Map();
+  async function showPhoto(node, path) {
+    const img = el("img", "photo"); img.alt = "사진"; node.prepend(img);
+    if (!photoUrl.has(path)) {
+      const { data } = await db.storage.from("zz-app").createSignedUrl(path, 3600);
+      if (data && data.signedUrl) photoUrl.set(path, data.signedUrl);
+    }
+    if (photoUrl.has(path)) { img.src = photoUrl.get(path); img.addEventListener("click", () => window.open(photoUrl.get(path), "_blank")); }
+    else img.replaceWith(document.createTextNode("[사진 — 못 불러옴] "));
   }
 
   async function loadThread() {
