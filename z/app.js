@@ -10,6 +10,8 @@
   const db = window.supabase.createClient(cfg.url, cfg.key);
   const POLL_MS = 3000, BEAT_OLD_MS = 120000, BUCKET = "zz-app";
   let room = null, timer = null, seen = new Set(), waitingAsk = new Set(), uid = null;
+  // 2차(12/3): 받는 이 — null 이면 할 일 표(일꾼), 아니면 켜진 클로드 창 이름. 방마다 따로 기억한다
+  let wins = [], target = null; const targetOf = {};
 
   const fmt = (iso) => new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
   const days = (d) => d ? Math.floor((Date.now() - new Date(d).getTime()) / 86400000) + "일째" : "";
@@ -23,14 +25,14 @@
     $("title").textContent = inRoom ? room.title : "찐컷";
     clearInterval(timer);
     if (!uid) return;
-    if (inRoom) { seen = new Set(); $("thread").replaceChildren(); await loadThread(); timer = setInterval(tick, POLL_MS); }
+    if (inRoom) { seen = new Set(); target = targetOf[room.id] || null; $("thread").replaceChildren(); await loadThread(); timer = setInterval(tick, POLL_MS); }
     else { await loadHome(); timer = setInterval(loadBeat, 30000); }
     loadBeat();
   }
 
   async function loadHome() {
     const [rooms, board] = await Promise.all([
-      db.from("zz_app_rooms").select("id,title,sort").order("sort"),
+      db.from("zz_app_rooms").select("id,title,folder,sort").order("sort"),
       db.from("zz_app_board").select("kind,title,since,biz,sort").order("sort").limit(7),
     ]);
     const box = $("rooms"); box.replaceChildren();
@@ -49,19 +51,42 @@
   }
 
   async function loadBeat() {
-    const { data } = await db.from("zz_app_heartbeat").select("at,state").eq("id", 1).maybeSingle();
+    const { data } = await db.from("zz_app_heartbeat").select("*").eq("id", 1).maybeSingle();
     const old = !data || Date.now() - new Date(data.at).getTime() > BEAT_OLD_MS;
+    wins = old || !data || !Array.isArray(data.windows) ? [] : data.windows;   // 일꾼이 꺼져 있으면 창 목록도 못 믿는다
+    if (room) chips();
     $("beat").style.display = old ? "block" : "none";
     if (old) $("beat").textContent = data ? "PC 일꾼 꺼짐 — 마지막 응답 " + fmt(data.at) + ". 글은 쌓였다가 켜지면 처리돼" : "PC 일꾼 상태를 못 읽었어";
+  }
+
+  // 받는 이 칩 줄 — 이 방 폴더에 켜진 창만. 고른 창이 사라지면 할 일 표로 돌리고 알린다(몰래 안 돌린다)
+  function roomWins() {
+    if (!room) return [];
+    return wins.filter((w) => room.folder === "자동" || w.folder === room.folder);
+  }
+  function chips() {
+    const box = $("chips"); box.replaceChildren();
+    const list = roomWins();
+    if (target && !list.some((w) => w.name === target)) { $("state").textContent = target + " 창이 닫혀서 할 일 표로 돌렸어"; target = null; targetOf[room.id] = null; }
+    const add = (name, label, sub) => {
+      const b = el("button", "chip" + (target === name ? " on" : ""), label); b.type = "button";
+      if (sub) b.append(el("small", "", sub));
+      b.addEventListener("click", () => { target = name; targetOf[room.id] = name; chips(); });
+      box.append(b);
+    };
+    add(null, "할 일 표");
+    for (const w of list) add(w.name, w.name, [w.job, w.busy ? "작업 중" : ""].filter(Boolean).join(" · "));
+    $("text").placeholder = target ? target + " 창에 시킬 일을 적어" : "지시나 물음을 적어";
   }
 
   function draw(m) {
     if (seen.has(m.id + ":" + m.status)) return;
     let node = document.getElementById("m" + m.id);
-    if (!node) { node = el("div", "msg " + (m.role === "bot" ? "bot" : "me")); node.id = "m" + m.id; $("thread").append(node); }
+    if (!node) { node = el("div", "msg " + (m.role === "bot" ? "bot" : "me") + (m.from_window ? " win" : "")); node.id = "m" + m.id; $("thread").append(node); }
     node.replaceChildren(document.createTextNode((m.kind === "photo" && !m.file_path ? "[사진] " : "") + m.body));
+    if (m.from_window) node.prepend(el("b", "who", m.from_window));
     if (m.kind === "photo" && m.file_path) showPhoto(node, m.file_path);
-    const mark = m.role === "bot" ? "" : ({ "새것": "보냄", "처리중": "PC가 보는 중", "끝": "✅ " + (m.note || ""), "못함": "⚠️ " + (m.note || "") }[m.status] || "");
+    const mark = m.role === "bot" ? "" : ({ "새것": m.to_window ? "보냄 → " + m.to_window : "보냄", "처리중": "PC가 보는 중", "끝": "✅ " + (m.note || ""), "못함": "⚠️ " + (m.note || "") }[m.status] || "");
     node.append(el("small", "", [fmt(m.created_at), m.private ? "사적" : "", mark].filter(Boolean).join(" · ")));
     seen.add(m.id + ":" + m.status);
     if (m.role === "bot" && waitingAsk.has(m.parent)) { waitingAsk.delete(m.parent); say(m.body); }
@@ -91,6 +116,7 @@
 
   async function post(kind, body, filePath) {
     const row = { room: room.id, kind, body, private: $("private").checked, file_path: filePath || null };
+    if (target) { row.to_window = target; if (kind === "ask") row.kind = "text"; }   // 창에 보내는 말은 물음 답이 아니라 지시
     const { data, error } = await db.from("zz_app_messages").insert(row).select().single();
     if (error) { $("state").textContent = "못 보냈어 — " + error.message.slice(0, 60); return null; }
     $("state").textContent = ""; draw(data); $("v-room").scrollTop = $("v-room").scrollHeight; return data;

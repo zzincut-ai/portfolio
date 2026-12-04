@@ -37,6 +37,12 @@
   .btn { border:0; border-radius:12px; padding:10px 12px; font-size:15px; background:var(--blue); color:#fff; min-width:44px; min-height:44px; }
   .btn.ghost { background:#eef1f6; color:var(--ink); }
   .btn.on { background:#b91c1c; color:#fff; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:2px 2px 6px; }
+  .chip { flex:none; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:16px; padding:6px 10px; font:inherit; font-size:13px; text-align:left; }
+  .chip small { display:block; font-size:10px; color:var(--mute); max-width:150px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip.on { background:var(--blue); border-color:var(--blue); color:#fff; } .chip.on small { color:#dbe4ff; }
+  .msg.win { border-color:#99d5c9; background:#f0fbf8; }
+  .msg b.who { display:block; font-size:11px; color:#0f766e; margin-bottom:2px; }
   .opts { display:flex; gap:12px; align-items:center; font-size:12px; color:var(--mute); padding:4px 4px 6px; }
   form.login { max-width:340px; margin:60px auto; display:flex; flex-direction:column; gap:10px; }
   form.login input { border:1px solid var(--line); border-radius:12px; padding:12px; font:inherit; }
@@ -70,6 +76,7 @@
 <main id="v-room" class="hide"><div id="thread"></div></main>
 
 <footer id="composer" class="hide">
+  <div class="chips" id="chips"></div>
   <div class="opts">
     <label><input type="checkbox" id="private"> 사적(기록 안 함)</label>
     <label><input type="checkbox" id="speak" checked> 답 읽어 주기</label>
