@@ -430,7 +430,8 @@ const FOOTER = `
         <a href="mailto:zzincut@gmail.com">Mail</a>
     </div>
     <p class="footer-legal">찐컷 · 대표 전준범 · 사업자등록번호 840-01-04037<br>
-    대구광역시 북구 호암로 51, 4층 (대구창조경제혁신센터) · zzincut@gmail.com</p>
+    대구광역시 북구 호암로 51, 4층 (대구창조경제혁신센터) · zzincut@gmail.com<br>
+    (재)대구디지털혁신진흥원 2026년 대구콘텐츠코리아랩 스타트업 창업 원스톱 지원사업의 지원을 받았습니다.</p>
 </footer>`;
 viewEls.forEach((v) => v.insertAdjacentHTML("beforeend", FOOTER));
 
