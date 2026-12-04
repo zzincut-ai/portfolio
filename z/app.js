@@ -39,7 +39,7 @@
     if (rooms.error || !rooms.data.length) { box.append(el("div", "card", "방을 못 불렀어 — 이 계정은 주인이 아니거나 연결이 끊겼어")); }
     for (const r of rooms.data || []) {
       const c = el("div", "card room"); c.append(el("span", "", r.title), el("span", "", "›"));
-      c.addEventListener("click", () => { room = r; route(); }); box.append(c);
+      c.addEventListener("click", () => { room = r; history.pushState({ room: r.id }, ""); route(); }); box.append(c);   // 폰 뒤로 가기가 앱을 닫지 않고 방 목록으로 오게 한 칸 쌓는다
     }
     const b = $("board"); b.replaceChildren();
     for (const i of board.data || []) {
@@ -168,7 +168,8 @@
     $("pw").value = ""; route();
   });
   $("out").addEventListener("click", async () => { await db.auth.signOut(); room = null; route(); });
-  $("back").addEventListener("click", () => { room = null; route(); });
+  $("back").addEventListener("click", () => { if (history.state && history.state.room) history.back(); else { room = null; route(); } });
+  window.addEventListener("popstate", () => { if (room) { room = null; route(); } });   // 폰 뒤로 가기·화면 ← 둘 다 여기로
   $("send").addEventListener("click", () => send("text"));
   $("mic").addEventListener("click", mic);
   $("photo").addEventListener("click", () => $("file").click());
