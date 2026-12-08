@@ -86,7 +86,7 @@
     const by = {}; for (const w of wins) (by[w.folder] = by[w.folder] || []).push(w);
     const order = { busy: 0, wait: 1, idle: 2 };
     const folders = Object.keys(by).sort((a, b) => by[b].length - by[a].length || a.localeCompare(b));
-    if (!openFolders.size) openFolders.add(folders[0]);
+    if (localStorage.getItem("zz_open") === null) { openFolders.add(folders[0]); localStorage.setItem("zz_open", JSON.stringify([...openFolders])); }   // 처음 한 번만 가장 큰 폴더를 열어 둔다 — 그 뒤엔 닫으면 닫힌 채로
     const busyAll = wins.filter((w) => w.busy).length;
     const sec = el("div", "sec"); sec.append(el("span", "", "폴더를 누르면 그 폴더 창이 열려"), el("span", "", "켜진 창 " + wins.length + (busyAll ? " · 일하는 중 " + busyAll : ""))); box.append(sec);
     for (const f of folders) {
