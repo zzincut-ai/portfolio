@@ -670,3 +670,18 @@ h1.title-block { margin: 0; font: inherit; color: inherit; letter-spacing: inher
     .btn-nav, .chip-btn { min-height: 44px; display: inline-flex; align-items: center; }
     .nav-logo { min-height: 44px; display: inline-flex; align-items: center; }
 }
+
+/* ===== 2026-12-23: 폰 상단 메뉴 5칸(「프롬프트」 추가 뒤) — 좁은 폰에서 「홈」이 로고 뒤로 밀려 사라지던 것 (준범 「화면이 홈이 가리는 현상」) =====
+   가운데 정렬은 그대로 · 자리가 모자라면 왼쪽(홈)부터 보이게(safe) · 388px 아래는 간격과 글자를 줄여 다섯 칸이 다 들어가게 */
+@media (max-width: 640px) { .nav-links { justify-content: safe center; } }
+@media (min-width: 401px) and (max-width: 440px) {
+    .nav { padding: 0 10px; gap: 6px; }
+    .nav-links { gap: 11px; font-size: 13px; }
+    .btn-nav { padding: 7px 12px; font-size: 12.5px; }
+}
+@media (max-width: 388px) {
+    .nav { padding: 0 8px; gap: 5px; }
+    .nav-links { gap: 7px; font-size: 12px; letter-spacing: -.02em; }
+    .btn-nav { padding: 7px 9px; font-size: 12px; }
+}
+@media (max-width: 343px) { .nav-links { gap: 5px; font-size: 11px; } .btn-nav { padding: 7px 7px; font-size: 11.5px; } }
