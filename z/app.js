@@ -127,19 +127,33 @@
     }
   }
 
+  // 할 일 표의 한 줄 → 짧은 제목 + 나머지. 굵은 글(**…**)이 앞에 있으면 그것이 제목이고, 없으면 첫 「 — 」 앞까지.
+  const openTodos = new Set();
+  function splitTitle(raw) {
+    const s = String(raw || "").trim(), bold = s.match(/^\*\*(.+?)\*\*\s*(.*)$/s), clean = plain(s);
+    if (bold) return { short: plain(bold[1]).trim(), rest: plain(bold[2]).replace(/^[—·\s]+/, "") };
+    const at = clean.indexOf(" — ");
+    return at > 5 ? { short: clean.slice(0, at), rest: clean.slice(at + 3) } : { short: clean, rest: "" };
+  }
+
   async function drawBoard() {
     const { data } = await db.from("zz_app_board").select("kind,title,since,biz,sort").order("sort").limit(20);
     const box = $("board"); box.replaceChildren();
     for (const i of data || []) {
-      const c = el("div", "card"); c.append(el("span", "k " + i.kind, i.kind), el("span", "t", i.title), el("small", "", [days(i.since), i.biz].filter(Boolean).join(" · ")));
+      const { short, rest } = splitTitle(i.title), open = openTodos.has(i.title);
+      const c = el("button", "card todo" + (open ? " open" : "")); c.type = "button";
+      const top = el("div", "top"); top.append(el("span", "k " + i.kind, i.kind), el("span", "t", short)); c.append(top);
+      if (open && rest) c.append(el("div", "more-t", rest));
+      c.append(el("small", "", [days(i.since), /^\s*·/.test(i.biz || "") ? "" : plain(i.biz).split(" · ")[0].trim(), rest && !open ? "눌러서 더 보기" : ""].filter(Boolean).join(" · ")));
+      c.addEventListener("click", () => { if (open) openTodos.delete(i.title); else openTodos.add(i.title); drawBoard(); });
       box.append(c);
     }
     if (!(data || []).length) box.append(el("div", "empty", "정할 것이 아직 안 올라왔어 (PC 일꾼이 올린다)"));
   }
 
   // ── 대화 화면: 창(PC 대화 + 폰에서 보낸 글) 또는 방(할 일 표) ──
-  function openChat(next) { chat = next; history.pushState({ chat: 1 }, ""); route(); }
-  function switchWin(name) { chat = { kind: "win", name }; route(); }   // 위 띠로 옆 창 — 뒤로 가기 칸은 더 안 쌓는다
+  function openChat(next) { picks = []; drawPicks(); chat = next; history.pushState({ chat: 1 }, ""); route(); }
+  function switchWin(name) { picks = []; drawPicks(); chat = { kind: "win", name }; route(); }   // 위 띠로 옆 창 — 뒤로 가기 칸은 더 안 쌓는다
 
   function head() {
     if (chat.kind === "room") { $("title").textContent = chat.room.title; $("text").placeholder = "지시나 물음을 적어"; show("privbox", true); return; }
@@ -149,7 +163,7 @@
     if (w) { const s = stateOf(w); sub.append(el("span", "dot" + (s === "busy" ? " busy" : s === "wait" ? " wait" : "")), document.createTextNode(stateText[s] + " · " + w.name + " · " + folderTitle(w.folder))); }
     else sub.append(el("span", "dot off"), document.createTextNode("이 창은 닫혔어 — 보낸 글은 안 넘어가"));
     show("working", !!w && w.busy);
-    $("text").placeholder = w ? "이 창에 시킬 말" : "닫힌 창이야";
+    if (!picks.length) $("text").placeholder = w ? "이 창에 시킬 말" : "닫힌 창이야";
     show("privbox", false); $("private").checked = false;   // 사적 글은 창으로 못 보낸다
     const strip = $("strip"); strip.replaceChildren();
     const mates = wins.filter((x) => w && x.folder === w.folder);
@@ -170,11 +184,13 @@
       const m = await db.from("zz_app_messages").select("*").or("to_window.eq." + chat.name + ",from_window.eq." + chat.name).order("id", { ascending: false }).limit(40);
       if (mine !== chat) return; msgs = (m.data || []).slice().reverse();
     } else {
-      const m = await db.from("zz_app_messages").select("*").eq("room", chat.room.id).order("id", { ascending: false }).limit(80);
+      // 이 방에 적은 글을 먼저 고르고 그 답만 붙인다 — 방 전체에서 최근 80줄을 받으면 창에 보낸 글에 밀려 텅 빈 방이 된다(12/26)
+      const m = await db.from("zz_app_messages").select("*").eq("room", chat.room.id).eq("role", "me").is("to_window", null).order("id", { ascending: false }).limit(40);
       if (mine !== chat) return;
-      const rows = (m.data || []).slice().reverse();
-      const toWin = new Set(rows.filter((r) => r.to_window).map((r) => r.id));
-      msgs = rows.filter((r) => !r.to_window && !r.from_window && !toWin.has(r.parent));   // 창에 보낸 글은 그 창 대화에서 본다
+      const mineRows = m.data || [];
+      const a = mineRows.length ? await db.from("zz_app_messages").select("*").in("parent", mineRows.map((r) => r.id)).order("id", { ascending: true }).limit(200) : { data: [] };
+      if (mine !== chat) return;
+      msgs = mineRows.concat(a.data || []).sort((x, y) => x.id - y.id);
     }
     draw();
   }
@@ -226,7 +242,7 @@
     for (const i of list) {
       const long = i.cls === "cl" && i.text.length > LONG && !opened.has(i.key);
       const node = el("div", i.cls + (long ? " cut" : ""), i.text);
-      if (i.photo) addPhoto(node, i.photo);
+      if (i.photo) for (const path of i.photo.split("\n").reverse()) addPhoto(node, path);
       box.append(node);
       if (i.cls === "cl" && i.text.length > LONG) {
         const b = el("button", "more", long ? "더 보기" : "접기"); b.type = "button";
@@ -258,6 +274,7 @@
   }
 
   async function send(kind) {
+    if (picks.length) { await sendPhotos(); return; }
     const body = $("text").value.trim(); if (!body) return;
     $("text").value = ""; grow();
     const sent = await post(kind, body);
@@ -265,17 +282,49 @@
     if (!sent) { $("text").value = body; grow(); }
   }
 
-  async function sendPhoto(file) {
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { $("state").textContent = "사진은 10MB 까지야"; return; }
-    const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const types = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic" };
-    if (!types[ext]) { $("state").textContent = "jpg·png·webp·heic 사진만 돼"; return; }
-    $("state").textContent = "사진 올리는 중";
-    const path = uid + "/" + Date.now() + "." + ext;
-    const up = await db.storage.from(BUCKET).upload(path, file, { contentType: file.type || types[ext], upsert: false });
-    if (up.error) { $("state").textContent = "사진을 못 올렸어 — " + up.error.message.slice(0, 60); return; }
-    await post("photo", $("text").value.trim(), path); $("text").value = ""; grow(); show("opts", false);
+  // 사진은 고르면 입력칸 위에 모이고, 밑에 말을 적어 한 번에 보낸다(12/26 준범). 여러 장 = 글 한 줄, 주소 칸에 줄바꿈으로 나란히.
+  const PHOTO_MAX = 10, TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic" };
+  let picks = [], sending = false;
+  const extOf = (f) => (f.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  function addPicks(files) {
+    let why = "";
+    for (const f of files) {
+      if (!TYPES[extOf(f)]) why = "jpg·png·webp·heic 사진만 돼";
+      else if (f.size > 10 * 1024 * 1024) why = "사진은 한 장에 10MB 까지야";
+      else if (picks.length >= PHOTO_MAX) why = "한 번에 " + PHOTO_MAX + "장까지야";
+      else picks.push({ file: f, path: null });
+    }
+    $("state").textContent = why; show("opts", false); drawPicks(); if (picks.length) $("text").focus();
+  }
+
+  function drawPicks() {
+    const box = $("picks"); box.replaceChildren(); show("picks", picks.length > 0);
+    picks.forEach((p, i) => {
+      const d = el("div"), img = el("img"), x = el("button", "", "×"); img.alt = "고른 사진 " + (i + 1); x.type = "button"; x.setAttribute("aria-label", "빼기");
+      if (p.url) img.src = p.url; else { const r = new FileReader(); r.onload = () => { p.url = r.result; img.src = p.url; }; r.readAsDataURL(p.file); }
+      x.addEventListener("click", () => { if (sending) return; picks.splice(i, 1); drawPicks(); });
+      d.append(img, x); box.append(d);
+    });
+    if (chat) $("text").placeholder = picks.length ? "사진 " + picks.length + "장 — 할 말을 적어(안 적어도 돼)" : chat.kind === "room" ? "지시나 물음을 적어" : winOf(chat.name) ? "이 창에 시킬 말" : "닫힌 창이야";
+  }
+
+  async function sendPhotos() {
+    if (sending) return;
+    sending = true;
+    try {
+      for (let i = 0; i < picks.length; i++) {
+        const p = picks[i]; if (p.path) continue;   // 앞에서 올라간 사진은 다시 안 올린다
+        $("state").textContent = "사진 올리는 중 " + (i + 1) + "/" + picks.length;
+        const ext = extOf(p.file), path = uid + "/" + Date.now() + "-" + i + "." + ext;
+        const up = await db.storage.from(BUCKET).upload(path, p.file, { contentType: p.file.type || TYPES[ext], upsert: false });
+        if (up.error) { $("state").textContent = (i + 1) + "번째 사진을 못 올렸어 — 다시 누르면 이어서 보내 (" + up.error.message.slice(0, 40) + ")"; return; }
+        p.path = path;
+      }
+      const sent = await post("photo", $("text").value.trim(), picks.map((p) => p.path).join("\n"));
+      if (!sent) return;   // 못 보냈으면 사진도 글도 그대로 둔다
+      picks = []; drawPicks(); $("text").value = ""; grow();
+    } finally { sending = false; }
   }
 
   function say(text) {
@@ -313,7 +362,7 @@
   $("mic").addEventListener("click", mic);
   $("plus").addEventListener("click", () => $("opts").classList.toggle("hide"));
   $("photo").addEventListener("click", () => $("file").click());
-  $("file").addEventListener("change", (e) => { sendPhoto(e.target.files[0]); e.target.value = ""; });
+  $("file").addEventListener("change", (e) => { addPicks([...e.target.files]); e.target.value = ""; });
   $("text").addEventListener("input", grow);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && uid) { ticks = 4; tick(); } });
   db.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") { chat = null; route(); } });
