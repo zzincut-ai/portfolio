@@ -31,10 +31,11 @@
   const label = (w) => w.title || (w.job || w.name).replace(/^「|」$/g, "");
   const WAIT_MS = 3 * 3600000;   // 클로드가 마지막으로 말하고 3시간 안일 때만 「네 답 기다림」 — 오래된 창까지 다 파랗게 뜨면 못 고른다
   let sentAt = {};   // 창 이름 → 폰에서 마지막으로 보낸 때. 답을 보낸 뒤엔 「네가 할 것」을 지운다
-  const todoOf = (w) => (!w.busy && w.todo && !(sentAt[w.name] > (w.sum_at || "")) ? w.todo : "");
-  const stateOf = (w) => { const t = tails[w.name]; if (w.now) return w.busy ? "busy" : todoOf(w) ? "wait" : "idle"; return w.busy ? "busy" : (t && t.last_who === "claude" && Date.now() - new Date(t.at).getTime() < WAIT_MS ? "wait" : "idle"); };
-  const stateText = { busy: "일하는 중", wait: "네 답 기다림", idle: "쉼" };
-  const folderTitle = (f) => { const r = rooms.find((x) => x.folder === f); return r ? r.title : f; };
+  const todoOf = (w) => (!w.busy && !w.asleep && w.todo && !(sentAt[w.name] > (w.sum_at || "")) ? w.todo : "");
+  const stateOf = (w) => { const t = tails[w.name]; if (w.asleep) return "asleep"; if (w.now) return w.busy ? "busy" : todoOf(w) ? "wait" : "idle"; return w.busy ? "busy" : (t && t.last_who === "claude" && Date.now() - new Date(t.at).getTime() < WAIT_MS ? "wait" : "idle"); };
+  const stateText = { asleep: "쉬는 중 — 말 걸면 다시 켜져", busy: "일하는 중", wait: "네 답 기다림", idle: "쉼" };
+  let menu = null;   // {folders:[{id,folder,title,more}], left} — PC 일꾼이 창 목록에 같이 올린다(폴더 이름을 이 공개 파일에 안 적으려고)
+  const folderTitle = (f) => { const m = menu && menu.folders.find((x) => x.folder === f); if (m) return m.title; const r = rooms.find((x) => x.folder === f); return r ? r.title : f; };
 
   // ── 화면 고르기 ──
   async function route() {
@@ -65,7 +66,9 @@
     const { data } = await db.from("zz_app_heartbeat").select("at,state,windows").eq("id", 1).maybeSingle();
     pcAt = data ? data.at : null;
     pcOld = !data || Date.now() - new Date(data.at).getTime() > BEAT_OLD_MS;
-    wins = pcOld || !Array.isArray(data.windows) ? [] : data.windows;   // 일꾼이 꺼져 있으면 창 목록도 못 믿는다
+    const all = pcOld || !Array.isArray(data.windows) ? [] : data.windows;
+    menu = all.find((w) => w.name === "_folders") || null;
+    wins = all.filter((w) => w.name !== "_folders");   // 일꾼이 꺼져 있으면 창 목록도 못 믿는다
     $("pc").classList.toggle("off", pcOld); $("pc").querySelector(".dot").classList.toggle("off", pcOld);
     $("pctext").textContent = pcOld ? "PC 꺼짐" : "PC 켜짐";
     show("beat", pcOld);
@@ -87,16 +90,17 @@
   // 창 하나 = 무슨 일 · 지금 · 네가 할 것. 정리가 아직 없으면 마지막 말 한 줄을 대신 보여 준다
   function winCard(w, withFolder) {
     const s = stateOf(w), t = tails[w.name], todo = todoOf(w);
-    const row = el("button", "win" + (s === "wait" ? " wait" : "")); row.type = "button";
+    const row = el("button", "win" + (s === "wait" ? " wait" : s === "asleep" ? " asleep" : "")); row.type = "button";
     const body = el("div", "body"), meta = el("div", "meta");
-    if (s === "busy") meta.append(el("b", "", "일하는 중")); else if (s === "wait") meta.append(el("i", "", "네 답 기다림")); else meta.append(el("span", "", "쉼"));
+    if (s === "busy") meta.append(el("b", "", "일하는 중")); else if (s === "wait") meta.append(el("i", "", "네 답 기다림")); else meta.append(el("span", "", s === "asleep" ? "꺼 둠" : "쉼"));
+    if (w.phone) meta.append(el("span", "", "폰에서 켬"));
     if (t && t.at) meta.append(el("span", "", ago(t.at)));
     if (withFolder) meta.append(el("span", "", folderTitle(w.folder)));
     body.append(el("div", "job", label(w)));
     if (w.now) body.append(el("div", "now", w.now)); else if (t && t.last) body.append(el("div", "last", plain(t.last)));
     if (todo) { const d = el("div", "todo-line"); d.append(el("em", "", "네가 할 것"), document.createTextNode(todo)); body.append(d); }
     body.append(meta);
-    row.append(el("span", "dot" + (s === "busy" ? " busy" : s === "wait" ? " wait" : "")), body);
+    row.append(el("span", "dot" + (s === "busy" ? " busy" : s === "wait" ? " wait" : s === "asleep" ? " off" : "")), body);
     row.addEventListener("click", () => openChat({ kind: "win", name: w.name }));
     return row;
   }
@@ -104,6 +108,7 @@
   function drawMine() {
     const box = $("mine"); box.replaceChildren();
     const list = wins.filter((w) => todoOf(w));
+    if (menu) { const b = el("button", "new", "＋ 새로 켜기"); b.type = "button"; b.addEventListener("click", () => openChat({ kind: "new", folder: menu.folders[0].id, more: false })); box.append(b); }
     if (!wins.length) return;
     const sec = el("div", "sec"); sec.append(el("b", "", list.length ? "네가 할 것 " + list.length : "지금 네가 할 것은 없어")); box.append(sec);
     for (const w of list) box.append(winCard(w, true));
@@ -117,12 +122,14 @@
       if (any) { const b = el("button", "ghost", "할 일로 적어 두기"); b.type = "button"; b.addEventListener("click", () => openChat({ kind: "room", room: any })); box.append(b); }
       return;
     }
-    const by = {}; for (const w of wins) (by[w.folder] = by[w.folder] || []).push(w);
+    const awake = wins.filter((w) => !w.asleep), rest = wins.filter((w) => w.asleep);
+    if (rest.length) { const s = el("div", "sec"); s.append(el("b", "", "쉬는 대화"), el("span", "", "말 걸면 다시 켜져")); box.append(s); for (const w of rest) box.append(winCard(w, true)); }
+    const by = {}; for (const w of awake) (by[w.folder] = by[w.folder] || []).push(w);
     const order = { busy: 0, wait: 1, idle: 2 };
     const folders = Object.keys(by).sort((a, b) => by[b].length - by[a].length || a.localeCompare(b));
     if (localStorage.getItem("zz_open") === null) { openFolders.add(folders[0]); localStorage.setItem("zz_open", JSON.stringify([...openFolders])); }   // 처음 한 번만 가장 큰 폴더를 열어 둔다 — 그 뒤엔 닫으면 닫힌 채로
     const busyAll = wins.filter((w) => w.busy).length;
-    const sec = el("div", "sec"); sec.append(el("b", "", "전체"), el("span", "", "켜진 창 " + wins.length + (busyAll ? " · 일하는 중 " + busyAll : ""))); box.append(sec);
+    const sec = el("div", "sec"); sec.append(el("b", "", "전체"), el("span", "", "켜진 창 " + awake.length + (busyAll ? " · 일하는 중 " + busyAll : ""))); box.append(sec);
     for (const f of folders) {
       const list = by[f].slice().sort((a, b) => order[stateOf(a)] - order[stateOf(b)] || label(a).localeCompare(label(b)));
       const open = openFolders.has(f), busy = list.filter((w) => w.busy).length, wait = list.filter((w) => stateOf(w) === "wait").length;
@@ -167,13 +174,26 @@
   function openChat(next) { picks = []; drawPicks(); chat = next; history.pushState({ chat: 1 }, ""); route(); }
   function switchWin(name) { picks = []; drawPicks(); chat = { kind: "win", name }; route(); }   // 위 띠로 옆 창 — 뒤로 가기 칸은 더 안 쌓는다
 
+  // 새로 켜기 — 폴더를 고르고 첫 말을 보내면 PC 가 켠다. 켜지면 그 대화로 넘어간다
+  function drawPick() {
+    const box = $("pick"); box.replaceChildren(); show("pick", chat.kind === "new" && !chat.sent);
+    if (chat.kind !== "new" || !menu) return;
+    box.append(el("p", "", "PC에서 클로드를 새로 켜. 어느 폴더에서 켤까?" + (menu.left > 0 ? " (오늘 " + menu.left + "번 더 켤 수 있어)" : " 오늘 켤 수 있는 만큼 다 켰어.")));
+    const c = el("div", "chips"), shown = menu.folders.filter((f) => !f.more || chat.more || f.id === chat.folder);
+    for (const f of shown) { const b = el("button", f.id === chat.folder ? "on" : "", f.title); b.type = "button"; b.addEventListener("click", () => { chat.folder = f.id; drawPick(); }); c.append(b); }
+    if (!chat.more && menu.folders.some((f) => f.more)) { const b = el("button", "more-f", "더 보기"); b.type = "button"; b.addEventListener("click", () => { chat.more = true; drawPick(); }); c.append(b); }
+    box.append(c);
+  }
+
   function head() {
+    drawPick(); show("off", chat.kind === "win" && !!(winOf(chat.name) || {}).phone && !(winOf(chat.name) || {}).asleep);
+    if (chat.kind === "new") { show("brief", false); show("working", !!chat.sent); $("title").textContent = "새로 켜기"; $("sub").replaceChildren(); if (!picks.length) $("text").placeholder = "시킬 일을 적어"; show("privbox", false); $("private").checked = false; return; }
     if (chat.kind === "room") { show("brief", false); show("working", false); $("title").textContent = chat.room.title; $("text").placeholder = "지시나 물음을 적어"; show("privbox", true); return; }
     const w = winOf(chat.name);
     $("title").textContent = w ? label(w) : chat.name;
     const sub = $("sub"); sub.replaceChildren();
     if (w) { const s = stateOf(w); sub.append(el("span", "dot" + (s === "busy" ? " busy" : s === "wait" ? " wait" : "")), document.createTextNode(stateText[s] + " · " + folderTitle(w.folder))); }
-    else sub.append(el("span", "dot off"), document.createTextNode("이 창은 닫혔어 — 보낸 글은 안 넘어가"));
+    else sub.append(el("span", "dot off"), document.createTextNode(chat.fresh && Date.now() - chat.fresh < 90000 ? "막 켜진 참이야" : "이 창은 닫혔어 — 보낸 글은 안 넘어가"));
     show("working", !!w && w.busy);
     const b = $("brief"); b.replaceChildren(); show("brief", !!w && !!w.now);
     if (w && w.now) {
@@ -197,6 +217,17 @@
 
   async function refreshChat(withTail) {
     const mine = chat;
+    if (chat.kind === "new") {
+      if (!chat.sent) return;
+      const m = await db.from("zz_app_messages").select("*").eq("id", chat.sent).maybeSingle();
+      if (mine !== chat || !m.data) return;
+      if (m.data.status === "끝" && m.data.to_window && m.data.to_window.startsWith("w-")) { chat = { kind: "win", name: m.data.to_window, fresh: Date.now() }; route(); return; }
+      const a = await db.from("zz_app_messages").select("*").in("parent", [chat.sent]).order("id", { ascending: true });
+      if (mine !== chat) return;
+      msgs = [m.data].concat(a.data || []);
+      if (m.data.status === "못함") { chat.sent = null; $("state").textContent = ""; show("working", false); drawPick(); }   // 까닭을 보여 주고 다시 고르게
+      draw(); return;
+    }
     if (chat.kind === "win") {
       if (withTail) { const t = await db.from("zz_app_window_tail").select("turns,last_who,at").eq("name", chat.name).maybeSingle(); if (mine !== chat) return; turns = t.data && Array.isArray(t.data.turns) ? t.data.turns : []; if (t.data) tails[chat.name] = Object.assign(tails[chat.name] || {}, { last_who: t.data.last_who, at: t.data.at }); }
       const m = await db.from("zz_app_messages").select("*").or("to_window.eq." + chat.name + ",from_window.eq." + chat.name).order("id", { ascending: false }).limit(40);
@@ -215,6 +246,10 @@
 
   function items() {
     const out = [];
+    if (chat.kind === "new") {
+      for (const m of msgs) out.push(m.role === "me" ? { key: "m" + m.id + m.status, ms: m.id, cls: "me phone", text: m.body, photo: m.kind === "photo" ? m.file_path : null } : { key: "m" + m.id, ms: m.id, cls: "cl", text: plain(m.body) });
+      return out;
+    }
     if (chat.kind === "win") {
       for (const t of turns) out.push({ key: "t" + t.at + t.who, ms: new Date(t.at + "Z").getTime() || 0, cls: t.who === "me" ? "me" : "cl", text: t.who === "me" ? t.text : plain(t.text) });
       for (const m of msgs) {
@@ -255,7 +290,8 @@
     const view = $("v-chat"), first = drawn === "", atEnd = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
     drawn = sig;
     const box = $("thread"); box.replaceChildren();
-    if (chat.kind === "win") box.append(el("div", "day", turns.length ? "PC에서 오간 대화 · 최근 " + turns.length + "턴" : "이 창의 PC 대화를 아직 못 읽었어"));
+    if (chat.kind === "win") box.append(el("div", "day", turns.length ? "PC에서 오간 대화 · 최근 " + turns.length + "턴" : chat.fresh ? "방금 켰어 — 곧 답이 올라와" : "이 창의 PC 대화를 아직 못 읽었어"));
+    else if (chat.kind === "new") { if (chat.sent) box.append(el("div", "day", "PC에서 켜는 중 — 30초쯤 걸려")); }
     else if (!list.length) box.append(el("div", "empty", "여기에 적으면 PC가 할 일 표·일정으로 정리해. 물음은 답해 줘."));
     for (const i of list) {
       const long = i.cls === "cl" && i.text.length > LONG && !opened.has(i.key);
@@ -276,6 +312,7 @@
   // ── 보내기 ──
   function roomFor() {
     if (chat.kind === "room") return chat.room.id;
+    if (chat.kind === "new") { const f = menu && menu.folders.find((x) => x.id === chat.folder), r = f && (rooms.find((x) => x.folder === f.folder) || rooms.find((x) => x.folder === "자동")); return r ? r.id : null; }
     const w = winOf(chat.name); if (!w) return null;
     const r = rooms.find((x) => x.folder === w.folder) || rooms.find((x) => x.folder === "자동");
     return r ? r.id : null;
@@ -285,10 +322,13 @@
     const room = roomFor();
     if (!room) { $("state").textContent = chat.kind === "win" ? "이 창은 닫혔거나 넣을 방이 없어" : "방을 못 찾았어"; return null; }
     const row = { room, kind, body, private: chat.kind === "room" && $("private").checked, file_path: filePath || null };
+    if (chat.kind === "new") { if (chat.sent) { $("state").textContent = "켜는 중이야 — 조금만 기다려"; return null; } row.to_window = "new-" + chat.folder; if (kind === "ask") row.kind = "text"; }
     if (chat.kind === "win") { row.to_window = chat.name; if (kind === "ask") row.kind = "text"; }   // 창에 보내는 말은 물음 답이 아니라 지시
     const { data, error } = await db.from("zz_app_messages").insert(row).select().single();
     if (error) { $("state").textContent = "못 보냈어 — " + error.message.slice(0, 60); return null; }
-    $("state").textContent = ""; if (row.to_window) sentAt[row.to_window] = data.created_at; msgs.push(data); head(); draw(); $("v-chat").scrollTop = $("v-chat").scrollHeight; return data;
+    $("state").textContent = ""; if (row.to_window) sentAt[row.to_window] = data.created_at;
+    if (chat.kind === "new") { chat.sent = data.id; msgs = []; }
+    msgs.push(data); head(); draw(); $("v-chat").scrollTop = $("v-chat").scrollHeight; return data;
   }
 
   async function send(kind) {
@@ -324,7 +364,7 @@
       x.addEventListener("click", () => { if (sending) return; picks.splice(i, 1); drawPicks(); });
       d.append(img, x); box.append(d);
     });
-    if (chat) $("text").placeholder = picks.length ? "사진 " + picks.length + "장 — 할 말을 적어(안 적어도 돼)" : chat.kind === "room" ? "지시나 물음을 적어" : winOf(chat.name) ? "이 창에 시킬 말" : "닫힌 창이야";
+    if (chat) $("text").placeholder = picks.length ? "사진 " + picks.length + "장 — 할 말을 적어(안 적어도 돼)" : chat.kind === "room" ? "지시나 물음을 적어" : chat.kind === "new" ? "시킬 일을 적어" : winOf(chat.name) ? "이 창에 시킬 말" : "닫힌 창이야";
   }
 
   async function sendPhotos() {
@@ -379,6 +419,7 @@
   $("send").addEventListener("click", () => send("text"));
   $("mic").addEventListener("click", mic);
   $("plus").addEventListener("click", () => $("opts").classList.toggle("hide"));
+  $("off").addEventListener("click", async () => { if (!confirm("이 클로드를 끌까? 대화는 남아서 나중에 이어 갈 수 있어")) return; show("opts", false); await post("text", "끄기"); });
   $("photo").addEventListener("click", () => $("file").click());
   $("file").addEventListener("change", (e) => { addPicks([...e.target.files]); e.target.value = ""; });
   $("text").addEventListener("input", grow);

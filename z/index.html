@@ -55,6 +55,14 @@
   .win .now { font-size:14px; line-height:1.5; color:var(--soft); margin-top:4px; word-break:keep-all; overflow-wrap:anywhere; }
   .todo-line { font-size:14px; line-height:1.5; font-weight:700; color:var(--blue); margin-top:6px; word-break:keep-all; overflow-wrap:anywhere; }
   .todo-line em { font-style:normal; font-weight:500; font-size:12px; margin-right:6px; }
+  .new { width:100%; border:0; border-radius:14px; background:var(--blue); color:#fff; font-weight:800; font-size:15.5px; padding:14px; margin:10px 0 2px; }
+  .win.asleep { background:var(--wash); border-color:transparent; }
+  #pick { padding:10px 2px 4px; }
+  #pick p { font-size:14px; color:var(--soft); margin:0 0 12px; line-height:1.55; word-break:keep-all; }
+  #pick .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  #pick .chips button { border:1px solid var(--line); background:#fff; border-radius:12px; padding:11px 16px; font-size:15px; font-weight:500; }
+  #pick .chips button.on { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:800; }
+  #pick .chips button.more-f { color:var(--mute); }
   #mine .win { width:100%; margin-left:0; }
   .sec b { font-size:15px; font-weight:800; color:var(--ink); }
   .ghost { border:1px solid var(--line); background:#fff; border-radius:14px; padding:12px 16px; font-size:14px; font-weight:500; margin:4px; }
@@ -146,12 +154,13 @@
 
 <main id="v-wins" class="hide"><div id="mine"></div><div id="folders"></div></main>
 <main id="v-board" class="hide"><div class="sec"><span>네가 정할 것 · 직접 할 것</span></div><div id="board"></div></main>
-<main id="v-chat" class="hide"><div id="brief" class="hide"></div><div id="thread"></div><div id="working" class="hide"><span class="dot busy"></span><span>일하는 중</span></div></main>
+<main id="v-chat" class="hide"><div id="pick" class="hide"></div><div id="brief" class="hide"></div><div id="thread"></div><div id="working" class="hide"><span class="dot busy"></span><span>일하는 중</span></div></main>
 
 <footer id="composer" class="hide">
   <div id="state"></div>
   <div id="opts" class="hide">
     <button id="photo" type="button">사진 올리기</button>
+    <button id="off" type="button" class="hide">이 클로드 끄기</button>
     <label id="privbox"><input type="checkbox" id="private"> 사적(기록 안 함)</label>
     <label><input type="checkbox" id="speak" checked> 답 읽어 주기</label>
   </div>
