@@ -42,7 +42,7 @@
     const { data } = await db.auth.getSession();
     uid = data.session ? data.session.user.id : null;
     const inChat = !!uid && !!chat, home = !!uid && !chat;
-    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board");
+    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") show("calsheet", false); if (!uid) calReset();
     show("v-chat", inChat); show("composer", inChat); show("tabs", home); show("strip", inChat && chat.kind === "win");
     show("back", inChat); show("mark", !inChat); show("out", home); show("pc", home); show("sub", inChat && chat.kind === "win");
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
@@ -78,13 +78,13 @@
   async function loadTails() {
     const { data } = await db.from("zz_app_window_tail").select("name,last,last_who,at");
     tails = {}; for (const r of data || []) tails[r.name] = r;
-    const s = await db.from("zz_app_messages").select("to_window,created_at").eq("role", "me").not("to_window", "is", null).order("id", { ascending: false }).limit(60);
+    const s = await db.from("zz_app_messages").select("to_window,created_at").eq("role", "me").not("to_window", "is", null).not("to_window", "like", "cal-%").order("id", { ascending: false }).limit(60);
     sentAt = {}; for (const r of s.data || []) if (!sentAt[r.to_window]) sentAt[r.to_window] = r.created_at;
   }
 
   // ── 첫 화면: 폴더 → 켜진 창 ──
   function drawHome() {
-    if (tab === "wins") { drawMine(); drawFolders(); } else drawBoard();
+    if (tab === "wins") { drawMine(); drawFolders(); } else if (tab === "cal") loadCal(); else drawBoard();
   }
 
   // 창 하나 = 무슨 일 · 지금 · 네가 할 것. 정리가 아직 없으면 마지막 말 한 줄을 대신 보여 준다
@@ -168,6 +168,202 @@
       box.append(c);
     }
     if (!(data || []).length) box.append(el("div", "empty", "정할 것이 아직 안 올라왔어 (PC 일꾼이 올린다)"));
+  }
+
+  // ── 달력 (4차): PC 일꾼이 올린 cal.book 한 줄을 그리고, 넣기·지우기는 글 한 줄로 일꾼에게 맡긴다 ──
+  const WD = "일월화수목금토", KINDS = ["마감", "이슈", "쉬는날", "일정"];   // 칸 이름표 순서
+  const todayKey = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);   // 한국 날짜
+  const utc = (key) => new Date(key + "T00:00:00Z");
+  const addDays = (key, n) => { const d = utc(key); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const shortDay = (key) => { const d = utc(key); return (d.getUTCMonth() + 1) + "/" + d.getUTCDate() + " (" + WD[d.getUTCDay()] + ")"; };
+  let book = null, bookAt = null, calDrawn = "", calKind = "일정", calWait = false;
+  let picked = todayKey(), month = picked.slice(0, 7);
+  const deleting = new Set();
+
+  // 알림: 못 한 까닭(calFails)은 누를 때까지 줄마다 남고, 지금 상태 한 줄(calMsg)은 덮인다
+  const WAIT_KEY = "zz_cal_wait", watching = new Set();
+  let calGen = 0, calFails = [], calMsg = "";
+  function drawSay() { const text = calFails.map((f) => f.text).concat(calMsg).filter(Boolean).join("\n"); $("cal-say").textContent = text; show("cal-say", !!text); }
+  function calSay(text) { calMsg = text; drawSay(); }
+  function calFail(id, text) { if (!calFails.some((f) => f.id === id)) calFails.push({ id, text }); drawSay(); }
+  function calReset() { book = null; bookAt = null; calDrawn = ""; calWait = false; deleting.clear(); calGen++; watching.clear(); calFails = []; calSay(""); picked = todayKey(); month = picked.slice(0, 7); }
+
+  // 답을 못 본 달력 글은 폰에 적어 둔다 — 앱을 닫았다 열어도 다시 지켜보게
+  function waitList() { try { const a = JSON.parse(localStorage.getItem(WAIT_KEY) || "[]"); return Array.isArray(a) ? a.filter((w) => w && w.id && w.title) : []; } catch (e) { return []; } }
+  const waitSave = (list) => { try { localStorage.setItem(WAIT_KEY, JSON.stringify(list.slice(-20))); } catch (e) { /* 못 적어도 넣기는 간다 */ } };
+  const waitDrop = (id) => waitSave(waitList().filter((w) => w.id !== id));
+  const calSeen = () => !chat && tab === "cal" && document.visibilityState === "visible";
+
+  // 넣기 칸 밖에서 받은 결과. 못 한 것은 달력을 눈앞에 보여 줬을 때만 폰에서 지운다
+  function settle(w, ok, note) {
+    deleting.delete(w.evId);
+    if (ok) { waitDrop(w.id); calSay(w.add ? "캘린더에 넣었어 — 「" + w.title + "」" : "캘린더에서 지웠어"); }
+    else { calFail(w.id, (w.add ? "못 넣었어 「" : "못 지웠어 「") + w.title + "」 — " + note); if (calSeen()) waitDrop(w.id); }
+    drawCal(); if (calSeen()) loadCal();
+  }
+  function tellDelete(state) { if (state && (!calMsg || /지워|지우는/.test(calMsg))) calSay(state === "off" ? "PC가 켜지면 지워져" : "아직 지우는 중이야"); }   // 빈 값이면 다른 알림을 안 건드린다
+  function resumeCal() {
+    for (const w of waitList()) {
+      if (watching.has(w.id)) continue;
+      if (!w.add) deleting.add(w.evId);
+      watchCal(w, w.add ? () => {} : tellDelete, (ok, note) => settle(w, ok, note));
+    }
+  }
+
+  async function loadCal() {
+    resumeCal(); drawCal();
+    const head = await db.from("zz_app_window_tail").select("at").eq("name", "cal.book").maybeSingle();
+    if (head.error || (head.data && head.data.at === bookAt)) return;   // 안 바뀌었으면 목록은 다시 안 받는다
+    if (!head.data) { book = null; bookAt = null; drawCal(); return; }
+    const full = await db.from("zz_app_window_tail").select("turns,at").eq("name", "cal.book").maybeSingle();
+    if (!full.data) return;
+    book = Array.isArray(full.data.turns) ? full.data.turns : []; bookAt = full.data.at; drawCal();
+  }
+
+  function byDay() {
+    const map = {};
+    for (const ev of book || []) for (let i = 0; i < Math.min(ev.n || 1, 420); i++) { const k = addDays(ev.d, i); (map[k] = map[k] || []).push(ev); }
+    for (const k in map) map[k].sort((a, b) => (a.s || "").localeCompare(b.s || ""));
+    return map;
+  }
+
+  function evCard(ev, when, jump) {
+    const row = el(jump ? "button" : "div", "ev"); if (jump) row.type = "button";
+    const body = el("div", "body"), meta = el("div", "meta");
+    meta.append(el("span", "tag k-" + ev.k, ev.k));
+    if (ev.s && ev.e && !jump) meta.append(el("span", "", ev.s + "~" + ev.e));
+    if (ev.n > 1) meta.append(el("span", "", shortDay(ev.d) + "부터 " + ev.n + "일"));
+    if (ev.p) meta.append(el("span", "", ev.p));
+    body.append(el("div", "name", ev.t), meta);
+    row.append(el("div", "when", when), body);
+    if (jump) row.addEventListener("click", jump);
+    else if (ev.a) {
+      const x = el("button", "del", deleting.has(ev.id) ? "지우는 중" : "지우기"); x.type = "button"; x.disabled = deleting.has(ev.id);
+      x.addEventListener("click", () => removeEvent(ev));
+      row.append(x);
+    }
+    return row;
+  }
+
+  function drawCal() {
+    const today = todayKey(), sig = [bookAt, book ? book.length : -1, month, picked, today, [...deleting].join()].join("|");
+    if (sig === calDrawn) return;
+    calDrawn = sig;
+    const map = byDay(), first = month + "-01", lead = utc(first).getUTCDay(), y = Number(month.slice(0, 4)), m = Number(month.slice(5));
+    const length = new Date(Date.UTC(y, m, 0)).getUTCDate(), cells = Math.ceil((lead + length) / 7) * 7;
+    $("cal-title").textContent = y + "년 " + m + "월";
+    const grid = $("cal-grid"); grid.replaceChildren();
+    [...WD].forEach((w, i) => grid.append(el("div", "wd" + (i === 0 ? " sun" : i === 6 ? " sat" : ""), w)));
+    for (let i = 0; i < cells; i++) {
+      const key = addDays(first, i - lead), list = (map[key] || []).slice().sort((a, b) => KINDS.indexOf(a.k) - KINDS.indexOf(b.k));
+      const c = el("button", "cell" + (key.slice(0, 7) !== month ? " dim" : "") + (key === today ? " today" : "") + (key === picked ? " sel" : "")); c.type = "button";
+      const red = list.some((e) => e.k === "쉬는날") || i % 7 === 0;
+      c.append(el("span", "num" + (key === today ? "" : red ? " red" : i % 7 === 6 ? " sat" : ""), String(Number(key.slice(8)))));
+      for (const ev of list.slice(0, 2)) c.append(el("span", "tag k-" + ev.k, ev.t.slice(0, 6)));
+      if (list.length > 2) c.append(el("span", "plus", "+" + (list.length - 2)));
+      c.setAttribute("aria-label", shortDay(key) + " 일정 " + list.length + "개");
+      c.addEventListener("click", () => { picked = key; month = key.slice(0, 7); drawCal(); });
+      grid.append(c);
+    }
+    const out = month < addDays(today, -40).slice(0, 7) || month > addDays(today, 370).slice(0, 7);
+    $("cal-note").textContent = !book ? "달력이 아직 안 올라왔어 (PC 일꾼이 올린다)" : out ? "이 달은 안 읽어 와 — 지난 40일부터 1년 뒤까지만 보여" : "";
+    show("cal-note", !!$("cal-note").textContent);
+    $("cal-dayname").textContent = shortDay(picked) + (picked === today ? " · 오늘" : "");
+    const day = $("cal-day"); day.replaceChildren();
+    for (const ev of map[picked] || []) day.append(evCard(ev, ev.s || "종일"));
+    if (book && !(map[picked] || []).length) day.append(el("div", "empty", "이날은 일정이 없어."));
+    const soon = $("cal-next7"); soon.replaceChildren();
+    const next = (book || []).filter((e) => addDays(e.d, (e.n || 1) - 1) >= today).sort((a, b) => (a.d + a.s).localeCompare(b.d + b.s)).slice(0, 7);
+    for (const ev of next) {
+      const at = ev.d < today ? today : ev.d;
+      soon.append(evCard(ev, shortDay(at) + (ev.s ? " " + ev.s : ""), () => { picked = at; month = at.slice(0, 7); drawCal(); $("v-cal").scrollTop = 0; }));
+    }
+    if (book && !next.length) soon.append(el("div", "empty", "다가오는 일정이 없어."));
+  }
+
+  function moveMonth(step) {
+    const d = utc(month + "-01"); d.setUTCMonth(d.getUTCMonth() + step);
+    month = d.toISOString().slice(0, 7); picked = month === todayKey().slice(0, 7) ? todayKey() : month + "-01"; drawCal();
+  }
+
+  async function sendCal(to, body) {
+    const room = rooms.find((r) => r.folder === "자동");
+    if (!room) return { error: "넣을 방을 못 찾았어" };
+    const { data, error } = await db.from("zz_app_messages").insert({ room: room.id, kind: "text", body: JSON.stringify(body), private: false, file_path: null, to_window: to }).select().single();
+    return error ? { error: "못 보냈어 — " + error.message.slice(0, 60) } : { id: data.id };
+  }
+
+  // 일꾼이 「끝·못함」을 적을 때까지 그 글 한 줄만 본다. PC 가 꺼져 있으면 켜질 때까지 느리게 기다린다
+  function watchCal(w, tell, done) {
+    watching.add(w.id);
+    const gen = calGen;
+    let tries = 0, missing = 0;
+    const look = async () => {
+      if (gen !== calGen || !uid) return;   // 나갔으면 그만
+      const { data, error } = await db.from("zz_app_messages").select("status,note").eq("id", w.id).maybeSingle();
+      if (gen !== calGen) return;
+      const answered = data && (data.status === "끝" || data.status === "못함");
+      if (!error && !data) missing++;
+      if (answered || missing >= 5) {   // 글 줄이 없으면 몇 번 보고 그만둔다
+        watching.delete(w.id);
+        done(!!answered && data.status === "끝", answered ? data.note || "" : "보낸 글을 서버에서 못 찾았어");
+        if (!answered) waitDrop(w.id);
+        return;
+      }
+      tell(pcOld ? "off" : tries > 40 ? "slow" : "");
+      setTimeout(look, tries++ > 40 ? 10000 : 1500);
+    };
+    setTimeout(look, 1500);
+  }
+
+  function formSay(text, waiting) { $("cf-msg").textContent = text; $("cf-msg").classList.toggle("wait", !!waiting); }
+  function pickKind(k) { calKind = k; for (const b of $("cf-kinds").children) { const on = b.dataset.k === k; b.className = on ? "on k-" + k : ""; b.setAttribute("aria-pressed", String(on)); } }
+
+  function openSheet() {
+    const today = todayKey();
+    if (!calWait) {
+      for (const id of ["cf-title", "cf-start", "cf-end", "cf-place"]) $(id).value = "";
+      $("cf-allday").checked = true; show("cf-times", false); pickKind("일정"); formSay("");
+      $("cf-date").min = today; $("cf-date").max = addDays(today, 365); $("cf-date").value = picked < today ? today : picked;
+    }
+    $("cf-go").disabled = calWait; show("calsheet", true); history.pushState({ sheet: 1 }, "");
+  }
+  function closeSheet() { if ($("calsheet").classList.contains("hide")) return; show("calsheet", false); if (history.state && history.state.sheet) history.back(); }
+
+  async function addEvent(e) {
+    e.preventDefault();
+    if (calWait) return;
+    const allday = $("cf-allday").checked, body = { title: $("cf-title").value.trim(), date: $("cf-date").value, start: allday ? "" : $("cf-start").value.slice(0, 5), end: allday ? "" : $("cf-end").value.slice(0, 5), kind: calKind, place: $("cf-place").value.trim() };
+    const why = !body.title ? "제목을 적어 줘" : !body.date ? "날짜를 골라 줘" : !allday && !body.start ? "시작 시각을 적어 줘" : body.end && body.end <= body.start ? "끝 시각이 시작보다 뒤여야 해" : "";
+    if (why) { formSay(why); return; }
+    calWait = true; $("cf-go").disabled = true; calSay(""); formSay("넣는 중…", true);
+    const sent = await sendCal("cal-add", body);
+    const stop = (text) => { calWait = false; $("cf-go").disabled = false; formSay(text); };
+    if (sent.error) { stop(sent.error); return; }
+    const w = { id: sent.id, title: body.title, add: true };
+    waitSave(waitList().concat(w));
+    // PC 가 꺼져 있거나 답이 늦으면 글은 쌓여 있다 — 칸을 닫고 다음 것도 넣을 수 있게 풀어 준다
+    let left = false;
+    const leave = (off) => { left = true; stop(""); closeSheet(); calSay((off ? "PC가 켜지면 들어가" : "아직 넣는 중이야") + " — 「" + body.title + "」"); };
+    if (pcOld) leave(true);
+    watchCal(w, (state) => { if (state && !left) leave(state === "off"); }, (ok, note) => {
+      const open = !left && !$("calsheet").classList.contains("hide");
+      if (!left) stop(ok ? "" : note || "못 넣었어");
+      if (open && !ok && calSeen()) { waitDrop(w.id); return; }   // 까닭은 열린 칸에 보였다
+      if (open && ok) { picked = body.date; month = picked.slice(0, 7); closeSheet(); }
+      settle(w, ok, note);
+    });
+  }
+
+  async function removeEvent(ev) {
+    if (!confirm("「" + ev.t + "」 지울까? 구글 캘린더에서도 지워져")) return;
+    deleting.add(ev.id); calSay(""); drawCal();
+    const sent = await sendCal("cal-del", { id: ev.id });
+    if (sent.error) { deleting.delete(ev.id); calSay(sent.error); drawCal(); return; }
+    const w = { id: sent.id, title: ev.t, add: false, evId: ev.id };
+    waitSave(waitList().concat(w));
+    if (pcOld) tellDelete("off");
+    watchCal(w, tellDelete, (ok, note) => settle(w, ok, note || "못 지웠어"));
   }
 
   // ── 대화 화면: 창(PC 대화 + 폰에서 보낸 글) 또는 방(할 일 표) ──
@@ -416,6 +612,17 @@
   $("back").addEventListener("click", () => { if (history.state && history.state.chat) history.back(); else { chat = null; route(); } });
   window.addEventListener("popstate", () => { if (chat) { chat = null; route(); } });   // 폰 뒤로 가기·화면 ‹ 둘 다 여기로
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; route(); }));
+  window.addEventListener("popstate", () => show("calsheet", false));   // 폰 뒤로 가기 = 넣기 칸 닫기
+  $("cal-prev").addEventListener("click", () => moveMonth(-1));
+  $("cal-next").addEventListener("click", () => moveMonth(1));
+  $("cal-today").addEventListener("click", () => { picked = todayKey(); month = picked.slice(0, 7); drawCal(); });
+  $("cal-add").addEventListener("click", openSheet);
+  $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
+  $("cf-close").addEventListener("click", closeSheet);
+  $("calsheet").addEventListener("click", (e) => { if (e.target === $("calsheet")) closeSheet(); });
+  $("cf-allday").addEventListener("change", () => show("cf-times", !$("cf-allday").checked));
+  for (const b of $("cf-kinds").children) b.addEventListener("click", () => pickKind(b.dataset.k));
+  $("calform").addEventListener("submit", addEvent);
   $("send").addEventListener("click", () => send("text"));
   $("mic").addEventListener("click", mic);
   $("plus").addEventListener("click", () => $("opts").classList.toggle("hide"));
