@@ -186,7 +186,7 @@
   function drawSay() { const text = calFails.map((f) => f.text).concat(calMsg).filter(Boolean).join("\n"); $("cal-say").textContent = text; show("cal-say", !!text); }
   function calSay(text) { calMsg = text; drawSay(); }
   function calFail(id, text) { if (!calFails.some((f) => f.id === id)) calFails.push({ id, text }); drawSay(); }
-  function calReset() { book = null; bookAt = null; calDrawn = ""; calWait = false; deleting.clear(); calGen++; watching.clear(); calFails = []; calSay(""); picked = todayKey(); month = picked.slice(0, 7); }
+  function calReset() { resetRead(); adding = false; book = null; bookAt = null; calDrawn = ""; calWait = false; deleting.clear(); calGen++; watching.clear(); calFails = []; calSay(""); picked = todayKey(); month = picked.slice(0, 7); }
 
   // 답을 못 본 달력 글은 폰에 적어 둔다 — 앱을 닫았다 열어도 다시 지켜보게
   function waitList() { try { const a = JSON.parse(localStorage.getItem(WAIT_KEY) || "[]"); return Array.isArray(a) ? a.filter((w) => w && w.id && w.title) : []; } catch (e) { return []; } }
@@ -197,7 +197,7 @@
   // 넣기 칸 밖에서 받은 결과. 못 한 것은 달력을 눈앞에 보여 줬을 때만 폰에서 지운다
   function settle(w, ok, note) {
     deleting.delete(w.evId);
-    if (ok) { waitDrop(w.id); calSay(w.add ? "캘린더에 넣었어 — 「" + w.title + "」" : "캘린더에서 지웠어"); }
+    if (ok) { waitDrop(w.id); calSay(w.batch ? "캘린더에 " + w.batch.ok + "개 넣었어" + (w.batch.left ? " · " + w.batch.left + "개 더 넣는 중" : "") : w.add ? "캘린더에 넣었어 — 「" + w.title + "」" : "캘린더에서 지웠어"); }
     else { calFail(w.id, (w.add ? "못 넣었어 「" : "못 지웠어 「") + w.title + "」 — " + note); if (calSeen()) waitDrop(w.id); }
     drawCal(); if (calSeen()) loadCal();
   }
@@ -234,6 +234,7 @@
     if (ev.s && ev.e && !jump) meta.append(el("span", "", ev.s + "~" + ev.e));
     if (ev.n > 1) meta.append(el("span", "", shortDay(ev.d) + "부터 " + ev.n + "일"));
     if (ev.p) meta.append(el("span", "", ev.p));
+    if (!jump && ev.k !== "쉬는날" && alarmText(ev)) meta.append(el("span", "", alarmText(ev)));
     body.append(el("div", "name", ev.t), meta);
     row.append(el("div", "when", when), body);
     if (jump) row.addEventListener("click", jump);
@@ -286,10 +287,10 @@
     month = d.toISOString().slice(0, 7); picked = month === todayKey().slice(0, 7) ? todayKey() : month + "-01"; drawCal();
   }
 
-  async function sendCal(to, body) {
+  async function sendCal(to, body, kind = "text", filePath = null) {
     const room = rooms.find((r) => r.folder === "자동");
     if (!room) return { error: "넣을 방을 못 찾았어" };
-    const { data, error } = await db.from("zz_app_messages").insert({ room: room.id, kind: "text", body: JSON.stringify(body), private: false, file_path: null, to_window: to }).select().single();
+    const { data, error } = await db.from("zz_app_messages").insert({ room: room.id, kind, body: JSON.stringify(body), private: false, file_path: filePath, to_window: to }).select().single();
     return error ? { error: "못 보냈어 — " + error.message.slice(0, 60) } : { id: data.id };
   }
 
@@ -300,6 +301,7 @@
     let tries = 0, missing = 0;
     const look = async () => {
       if (gen !== calGen || !uid) return;   // 나갔으면 그만
+      if (w.cancelled) { watching.delete(w.id); return; }   // 「그만」 누른 읽기
       const { data, error } = await db.from("zz_app_messages").select("status,note").eq("id", w.id).maybeSingle();
       if (gen !== calGen) return;
       const answered = data && (data.status === "끝" || data.status === "못함");
@@ -316,41 +318,250 @@
     setTimeout(look, 1500);
   }
 
+  // ── 5차: 말·캡쳐로 넣기. PC 일꾼이 cal-read 글을 읽어 JSON 답을 달면 칸을 채우거나 목록을 보인다. 넣는 건 늘 누른 것만 ──
+  const CAL_PHOTO_MAX = 5, READ_LIMIT_MS = 180000;
+  const CANT_READ = "지금은 못 읽었어 — 손으로 넣어 줘", NEED_PC = "PC가 켜져야 읽을 수 있어 — 아래 칸에 손으로 넣어도 돼";
+  const TIMED = [[1440, "하루 전"], [120, "2시간 전"], [30, "30분 전"], [10, "10분 전"]], ALLDAY = [[900, "전날 아침 9시"], [180, "전날 밤 9시"]];
+  const KIND3 = ["일정", "마감", "이슈"];
+  let reading = null, calRec = null, found = [], editing = null, adding = false, touched = false;   // touched = 읽는 동안 아래 칸을 손댐
+  const OFFLINE = "인터넷이 끊겼어 — 이어지면 다시 해 줘";
+  // 말 받아쓰기 오류 → 쉬운 말 (대화 · 달력이 같이 쓴다). 빈 말 = 아무것도 안 보인다
+  const MIC_WHY = { "not-allowed": "마이크 허락이 꺼져 있어 — 폰 설정에서 켜 줘", "service-not-allowed": "마이크 허락이 꺼져 있어 — 폰 설정에서 켜 줘", "no-speech": "말이 안 들렸어 — 다시 눌러 줘", network: "인터넷이 끊겼어", "audio-capture": "마이크를 못 찾았어", aborted: "" };
+  const micWhy = (code, tail) => (Object.prototype.hasOwnProperty.call(MIC_WHY, code) ? MIC_WHY[code] : "말을 못 들었어 (" + code + ")" + (tail || ""));
+  let remTimed = new Set([1440, 120]), remDay = new Set([900, 180]);
+  const minutesOf = (allday) => [...(allday ? remDay : remTimed)].sort((a, b) => b - a);
+  const blocked = (e) => (e.past || e.date < todayKey() ? "지난 날" : e.date > addDays(todayKey(), 365) ? "1년 넘게 남음" : "");
+  const pickable = (f) => f.on && !f.done && !blocked(f.e);
+
+  // 알림 분 → 말. 종일은 그날 0시부터 거꾸로 센 값이다
+  function alarmName(min, allday) {
+    if (!allday) return min === 1440 ? "하루 전" : min && min % 1440 === 0 ? min / 1440 + "일 전" : min && min % 60 === 0 ? min / 60 + "시간 전" : min + "분 전";
+    const days = Math.ceil(min / 1440), at = days * 1440 - min, h = Math.floor(at / 60), mm = at % 60;
+    if (days < 1) return "그날 0시";
+    const clock = h === 0 ? "자정" : h < 6 ? "새벽 " + h + "시" : h < 12 ? "아침 " + h + "시" : h === 12 ? "낮 12시" : h < 18 ? "낮 " + (h - 12) + "시" : "밤 " + (h - 12) + "시";
+    return (days === 1 ? "전날 " : days + "일 전 ") + clock + (mm ? " " + mm + "분" : "");
+  }
+  const alarmText = (ev) => (ev.r === "d" ? "🔔 구글 기본" : Array.isArray(ev.r) && ev.r.length ? "🔔 " + ev.r.map((m) => alarmName(m, !ev.s)).join(" · ") : "");
+
+  function drawRemind() {
+    const allday = $("cf-allday").checked, set = allday ? remDay : remTimed, box = $("cf-remind");
+    box.replaceChildren();
+    for (const [m, name] of allday ? ALLDAY : TIMED) {
+      const b = el("button", set.has(m) ? "on" : "", name); b.type = "button"; b.setAttribute("aria-pressed", String(set.has(m)));
+      b.addEventListener("click", () => { if (set.has(m)) set.delete(m); else set.add(m); drawRemind(); drawFound(); });
+      box.append(b);
+    }
+    $("cf-remind-t").textContent = set.size ? "알림" : "알림 — 없음";
+  }
+
+  function readState(text, busy, bad) {
+    $("cf-state-t").textContent = text; show("cf-state", !!text); show("cf-stop", !!busy); $("cf-state").classList.toggle("bad", !!bad);
+    $("cf-read").disabled = $("cf-photo").disabled = !!busy; $("cf-mic").disabled = !!busy && !calRec;
+  }
+  function stopRead() {   // 듣기·읽기를 그만둔다. 늦게 온 답은 버린다
+    if (reading) { reading.cancelled = true; reading = null; }
+    if (calRec) { const r = calRec; calRec = null; r.abort(); $("cf-mic").classList.remove("on"); }
+    readState("");
+  }
+  function clearFound() { found = []; editing = null; show("cf-sure", false); drawFound(); }
+  function resetRead() { stopRead(); clearFound(); $("cf-text").value = ""; }
+
+  async function readReply(id) {
+    for (let i = 0; i < 5; i++) {   // 일꾼은 「끝」을 먼저 적고 답을 단다
+      const { data } = await db.from("zz_app_messages").select("body").eq("parent", id).maybeSingle();
+      if (data) { try { return JSON.parse(data.body); } catch (e) { return null; } }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return null;
+  }
+
+  async function readCal(kind, text, files) {
+    stopRead(); clearFound(); formSay("");
+    if (navigator.onLine === false) { readState(OFFLINE, false, true); return; }
+    if (pcOld) { readState(NEED_PC, false, true); return; }
+    touched = false;
+    const job = reading = { since: Date.now() }, live = () => reading === job;
+    const fail = (why) => { job.cancelled = true; reading = null; readState(why, false, true); };
+    readState(files.length ? "사진 " + files.length + "장 읽는 중… " + files.length * 10 + "초쯤" : "읽는 중… 5초쯤", true);
+    const paths = [];
+    for (let i = 0; i < files.length; i++) {
+      const up = await upload(files[i], i);
+      if (!live()) return;
+      if (up.error) { fail(navigator.onLine === false ? OFFLINE : "사진을 못 올렸어 — 다시 넣어 줘"); return; }
+      paths.push(up.path);
+    }
+    const sent = await sendCal("cal-read", kind === "photo" ? {} : { text }, kind, paths.join("\n") || null);
+    if (!live()) return;
+    if (sent.error) { fail(sent.error); return; }
+    job.id = sent.id;
+    watchCal(job, (state) => {
+      if (!live()) return;
+      if (navigator.onLine === false) fail(OFFLINE);
+      else if (state === "off") fail(NEED_PC);
+      else if (Date.now() - job.since > READ_LIMIT_MS + files.length * 30000) fail(CANT_READ);   // 사진은 한 장씩 읽어서 장수만큼 더 기다린다
+      else if (state === "slow") readState("아직 읽는 중이야…", true);
+    }, async () => {
+      if (!live()) return;
+      const got = await readReply(job.id);
+      if (!live()) return;
+      reading = null; showFound(got);
+    });
+  }
+
+  function showFound(got) {
+    if (!got || !Array.isArray(got.events)) { readState(CANT_READ, false, true); return; }
+    const str = (v) => (typeof v === "string" ? v : "");
+    const rows = got.events.filter((e) => e && str(e.title) && /^\d{4}-\d\d-\d\d$/.test(str(e.date))).slice(0, 20)
+      .map((e) => ({ title: e.title, date: e.date, start: str(e.start), end: str(e.start) && str(e.end), place: str(e.place), kind: KIND3.includes(e.kind) ? e.kind : "일정", sure: e.sure === true, past: e.past === true }));
+    if (!rows.length) { readState(str(got.why) || "일정을 못 찾았어 — 날짜가 보이게 다시 넣어 줘", false, true); return; }
+    readState(str(got.why));   // 읽었어도 까닭이 오면(되풀이 일정 등) 목록·칸 위에 보인다
+    if (rows.length === 1 && !touched) { fill(rows[0]); if (str(got.why)) $("calform").scrollTop = 0; return; }
+    found = rows.map((e) => ({ e, on: true, done: false })); drawFound();
+  }
+
+  function fill(e) {   // 읽은 것 하나를 아래 칸으로
+    $("cf-title").value = e.title; $("cf-date").value = e.date; $("cf-allday").checked = !e.start; show("cf-times", !!e.start);
+    $("cf-start").value = e.start; $("cf-end").value = e.end; $("cf-place").value = e.place;
+    pickKind(e.kind); drawRemind(); show("cf-sure", !e.sure);
+    const why = blocked(e);
+    formSay(why ? (why === "지난 날" ? "지난 날에는 못 넣어 — 날짜를 바꿔 줘" : "1년 안 날짜만 넣을 수 있어") : "이렇게 읽었어 — 맞으면 넣기", !why);
+    $("cf-msg").scrollIntoView({ block: "nearest" });   // 작은 폰에서도 「맞으면 넣기」가 보이게
+  }
+
+  // 「고치기」로 내려온 줄은 아래 칸을 바꾸는 대로 되쓴다 — 어느 단추로 넣어도 고친 값이 간다. 제목 · 시작 시각을 비운 동안은 앞의 값
+  function fieldsChanged() {
+    touched = true;
+    if (!editing || editing.done) return;
+    const e = editing.e, title = $("cf-title").value.trim(), date = $("cf-date").value, start = $("cf-start").value.slice(0, 5);
+    if (title) e.title = title;
+    if (date) { e.date = date; e.past = date < todayKey(); }
+    if ($("cf-allday").checked) e.start = e.end = "";
+    else if (start) { e.start = start; e.end = $("cf-end").value.slice(0, 5); }
+    e.place = $("cf-place").value.trim(); e.kind = calKind; e.sure = true;
+    show("cf-sure", false); drawFound();
+  }
+
+  function drawFound() {
+    const box = $("cf-list"); box.replaceChildren(); show("cf-list", found.length > 0);
+    for (const f of found) {
+      const e = f.e, why = f.done ? "보냈어" : blocked(e);
+      const row = el("div", "found" + (f.done ? " done" : why ? " past" : "") + (f === editing ? " editing" : ""));
+      const c = el("input"); c.type = "checkbox"; c.checked = f.on && !why; c.disabled = !!why || adding; c.setAttribute("aria-label", e.title + " 고르기");
+      c.addEventListener("change", () => { f.on = c.checked; drawFound(); });
+      const body = el("div", "body"), meta = el("div", "meta");
+      meta.append(el("span", "tag k-" + e.kind, e.kind));
+      if (e.place) meta.append(el("span", "", e.place));
+      if (why) meta.append(el("span", "", why)); else if (!e.sure) meta.append(el("span", "check", "확인해 줘"));
+      body.append(el("div", "when", shortDay(e.date) + " · " + (e.start || "종일")), el("div", "name", e.title), meta);
+      row.append(c, body);
+      if (!why) {
+        const b = el("button", "", "고치기"); b.type = "button";
+        b.addEventListener("click", () => { if (adding || calWait) return; editing = f; fill(e); drawFound(); $("cf-title").scrollIntoView({ block: "center" }); });
+        row.append(b);
+      }
+      box.append(row);
+    }
+    const n = found.filter(pickable).length, left = found.some((f) => !f.done && !blocked(f.e));
+    show("cf-many", left); show("cf-sum", left);
+    $("cf-many").textContent = n ? "고른 " + n + "개 넣기" : "넣을 것을 골라 줘"; $("cf-many").disabled = !n || adding || calWait;
+    const names = (set, all) => all.filter(([m]) => set.has(m)).map((x) => x[1]).join(" · ") || "없음";
+    $("cf-sum").textContent = "알림 — 시각 있는 것: " + names(remTimed, TIMED) + " / 종일: " + names(remDay, ALLDAY);
+  }
+
+  async function addMany() {
+    const list = found.filter(pickable);
+    if (!list.length || adding || calWait) return;
+    const bad = list.find((f) => f.e.end && f.e.end <= f.e.start);
+    if (bad) { formSay("「" + bad.e.title + "」 끝 시각이 시작보다 뒤여야 해"); return; }
+    adding = true; $("cf-go").disabled = true; drawFound(); calSay(""); formSay("넣는 중…", true);
+    const batch = { ok: 0, left: 0 };
+    let failed = "", count = 0;
+    for (const f of list) {
+      const e = f.e, body = { title: e.title, date: e.date, start: e.start, end: e.end, kind: e.kind, place: e.place, remind: minutesOf(!e.start) };
+      const sent = await sendCal("cal-add", body);
+      if (sent.error) { failed = sent.error; break; }
+      f.done = true; batch.left++; count++;
+      const w = { id: sent.id, title: e.title, add: true };
+      waitSave(waitList().concat(w));
+      w.batch = batch;
+      watchCal(w, () => {}, (ok, note) => { batch.left--; if (ok) batch.ok++; settle(w, ok, note); });
+    }
+    adding = false; $("cf-go").disabled = calWait;
+    if (failed) { formSay(failed); drawFound(); return; }
+    if (!batch.ok && batch.left) calSay(pcOld ? "PC가 켜지면 " + count + "개 들어가" : count + "개 넣는 중이야");
+    picked = list[0].e.date; month = picked.slice(0, 7); formSay(""); closeSheet(); drawCal();
+  }
+
+  function calMic() {
+    if (calRec) { calRec.stop(); return; }
+    stopRead(); clearFound(); formSay(""); $("cf-text").value = "";
+    let broke = "";
+    const r = listen((t) => { if (calRec === r) $("cf-text").value = t.slice(0, 500); }, (err) => { broke = err; }, () => {
+      if (calRec !== r) return;
+      calRec = null; $("cf-mic").classList.remove("on");
+      const t = $("cf-text").value.trim();
+      if (broke) readState(micWhy(broke, " — 글로 적어도 돼"), false, true);
+      else if (t) readCal("text", t, []); else readState("");
+    });
+    calRec = r; $("cf-mic").classList.add("on"); readState("듣는 중 — 다시 누르면 끝", true);
+  }
+
+  function readTyped() {
+    if (reading || calRec) return;
+    const t = $("cf-text").value.trim();
+    if (t) readCal("text", t, []); else readState("읽을 말을 적어 줘", false, true);
+  }
+
+  function readPhotos(files) {
+    if (!files.length) return;
+    const why = files.length > CAL_PHOTO_MAX ? "사진은 " + CAL_PHOTO_MAX + "장까지야" : files.map(badPhoto).find(Boolean);
+    if (why) { stopRead(); clearFound(); readState(why, false, true); } else readCal("photo", "", files);
+  }
+
   function formSay(text, waiting) { $("cf-msg").textContent = text; $("cf-msg").classList.toggle("wait", !!waiting); }
   function pickKind(k) { calKind = k; for (const b of $("cf-kinds").children) { const on = b.dataset.k === k; b.className = on ? "on k-" + k : ""; b.setAttribute("aria-pressed", String(on)); } }
 
   function openSheet() {
     const today = todayKey();
+    resetRead();
     if (!calWait) {
+      remTimed = new Set([1440, 120]); remDay = new Set([900, 180]);
       for (const id of ["cf-title", "cf-start", "cf-end", "cf-place"]) $(id).value = "";
       $("cf-allday").checked = true; show("cf-times", false); pickKind("일정"); formSay("");
       $("cf-date").min = today; $("cf-date").max = addDays(today, 365); $("cf-date").value = picked < today ? today : picked;
     }
-    $("cf-go").disabled = calWait; show("calsheet", true); history.pushState({ sheet: 1 }, "");
+    drawRemind();
+    $("cf-go").disabled = calWait || adding; show("calsheet", true); history.pushState({ sheet: 1 }, "");
   }
-  function closeSheet() { if ($("calsheet").classList.contains("hide")) return; show("calsheet", false); if (history.state && history.state.sheet) history.back(); }
+  function closeSheet() { if ($("calsheet").classList.contains("hide")) return; resetRead(); show("calsheet", false); if (history.state && history.state.sheet) history.back(); }
 
   async function addEvent(e) {
     e.preventDefault();
-    if (calWait) return;
-    const allday = $("cf-allday").checked, body = { title: $("cf-title").value.trim(), date: $("cf-date").value, start: allday ? "" : $("cf-start").value.slice(0, 5), end: allday ? "" : $("cf-end").value.slice(0, 5), kind: calKind, place: $("cf-place").value.trim() };
-    const why = !body.title ? "제목을 적어 줘" : !body.date ? "날짜를 골라 줘" : !allday && !body.start ? "시작 시각을 적어 줘" : body.end && body.end <= body.start ? "끝 시각이 시작보다 뒤여야 해" : "";
+    if (calWait || adding) return;
+    const allday = $("cf-allday").checked, body = { title: $("cf-title").value.trim(), date: $("cf-date").value, start: allday ? "" : $("cf-start").value.slice(0, 5), end: allday ? "" : $("cf-end").value.slice(0, 5), kind: calKind, place: $("cf-place").value.trim(), remind: minutesOf(allday) };
+    const why = !body.title ? "제목을 적어 줘" : !body.date ? "날짜를 골라 줘" : body.date < todayKey() ? "지난 날에는 못 넣어" : !allday && !body.start ? "시작 시각을 적어 줘" : body.end && body.end <= body.start ? "끝 시각이 시작보다 뒤여야 해" : "";
     if (why) { formSay(why); return; }
-    calWait = true; $("cf-go").disabled = true; calSay(""); formSay("넣는 중…", true);
+    const row = editing;   // 목록에서 「고치기」로 온 것이면 넣고 나서도 나머지를 남긴다
+    const more = () => !!row && found.includes(row) && found.some((f) => f !== row && pickable(f));
+    const tick = (text) => { row.done = true; editing = null; show("cf-sure", false); drawFound(); formSay(text, true); };
+    calWait = true; $("cf-go").disabled = true; drawFound(); calSay(""); formSay("넣는 중…", true);
     const sent = await sendCal("cal-add", body);
-    const stop = (text) => { calWait = false; $("cf-go").disabled = false; formSay(text); };
+    const stop = (text) => { calWait = false; $("cf-go").disabled = false; drawFound(); formSay(text); };
     if (sent.error) { stop(sent.error); return; }
     const w = { id: sent.id, title: body.title, add: true };
     waitSave(waitList().concat(w));
     // PC 가 꺼져 있거나 답이 늦으면 글은 쌓여 있다 — 칸을 닫고 다음 것도 넣을 수 있게 풀어 준다
     let left = false;
-    const leave = (off) => { left = true; stop(""); closeSheet(); calSay((off ? "PC가 켜지면 들어가" : "아직 넣는 중이야") + " — 「" + body.title + "」"); };
+    const leave = (off) => {
+      const note = (off ? "PC가 켜지면 들어가" : "아직 넣는 중이야") + " — 「" + body.title + "」";
+      left = true; stop(""); if (more()) tick(note); else closeSheet(); calSay(note);
+    };
     if (pcOld) leave(true);
     watchCal(w, (state) => { if (state && !left) leave(state === "off"); }, (ok, note) => {
       const open = !left && !$("calsheet").classList.contains("hide");
       if (!left) stop(ok ? "" : note || "못 넣었어");
       if (open && !ok && calSeen()) { waitDrop(w.id); return; }   // 까닭은 열린 칸에 보였다
-      if (open && ok) { picked = body.date; month = picked.slice(0, 7); closeSheet(); }
+      if (open && ok) { picked = body.date; month = picked.slice(0, 7); if (more()) tick("넣었어 — 나머지도 골라 넣어"); else closeSheet(); }
       settle(w, ok, note);
     });
   }
@@ -541,11 +752,17 @@
   let picks = [], sending = false;
   const extOf = (f) => (f.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
 
+  const badPhoto = (f) => (!TYPES[extOf(f)] ? "jpg·png·webp·heic 사진만 돼" : f.size > 10 * 1024 * 1024 ? "사진은 한 장에 10MB 까지야" : "");
+  async function upload(file, i) {   // 사진 한 장을 내 자리에 올린다 (대화 · 달력 읽기가 같이 쓴다)
+    const ext = extOf(file), path = uid + "/" + Date.now() + "-" + i + "." + ext;
+    const up = await db.storage.from(BUCKET).upload(path, file, { contentType: file.type || TYPES[ext], upsert: false });
+    return { path, error: up.error };
+  }
+
   function addPicks(files) {
     let why = "";
     for (const f of files) {
-      if (!TYPES[extOf(f)]) why = "jpg·png·webp·heic 사진만 돼";
-      else if (f.size > 10 * 1024 * 1024) why = "사진은 한 장에 10MB 까지야";
+      if (badPhoto(f)) why = badPhoto(f);
       else if (picks.length >= PHOTO_MAX) why = "한 번에 " + PHOTO_MAX + "장까지야";
       else picks.push({ file: f, path: null });
     }
@@ -570,10 +787,9 @@
       for (let i = 0; i < picks.length; i++) {
         const p = picks[i]; if (p.path) continue;   // 앞에서 올라간 사진은 다시 안 올린다
         $("state").textContent = "사진 올리는 중 " + (i + 1) + "/" + picks.length;
-        const ext = extOf(p.file), path = uid + "/" + Date.now() + "-" + i + "." + ext;
-        const up = await db.storage.from(BUCKET).upload(path, p.file, { contentType: p.file.type || TYPES[ext], upsert: false });
+        const up = await upload(p.file, i);
         if (up.error) { $("state").textContent = (i + 1) + "번째 사진을 못 올렸어 — 다시 누르면 이어서 보내 (" + up.error.message.slice(0, 40) + ")"; return; }
-        p.path = path;
+        p.path = up.path;
       }
       const sent = await post("photo", $("text").value.trim(), picks.map((p) => p.path).join("\n"));
       if (!sent) return;   // 못 보냈으면 사진도 글도 그대로 둔다
@@ -588,15 +804,20 @@
 
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   let rec = null;
+  function listen(onText, onError, onEnd) {   // 말 받아쓰기 하나 켜기 (대화 · 달력이 같이 쓴다)
+    const r = new Rec(); r.lang = "ko-KR"; r.interimResults = true;
+    r.onresult = (e) => onText(Array.from(e.results).map((x) => x[0].transcript).join(""));
+    r.onerror = (e) => onError(e.error);
+    r.onend = onEnd;
+    r.start();
+    return r;
+  }
   function mic() {
     if (!Rec) { $("state").textContent = "이 브라우저는 말 듣기가 안 돼 — 글로 적어 줘"; return; }
     if (rec) { rec.stop(); return; }
-    rec = new Rec(); rec.lang = "ko-KR"; rec.interimResults = true;
     $("mic").classList.add("on"); $("state").textContent = "듣는 중 — 다시 누르면 끝";
-    rec.onresult = (e) => { $("text").value = Array.from(e.results).map((r) => r[0].transcript).join(""); grow(); };
-    rec.onerror = (e) => { $("state").textContent = "말을 못 들었어 (" + e.error + ")"; };
-    rec.onend = () => { rec = null; $("mic").classList.remove("on"); if ($("text").value.trim()) { $("state").textContent = ""; send("ask"); } };
-    rec.start();
+    rec = listen((t) => { $("text").value = t; grow(); }, (err) => { $("state").textContent = micWhy(err); },
+      () => { rec = null; $("mic").classList.remove("on"); if ($("text").value.trim()) { $("state").textContent = ""; send("ask"); } });
   }
 
   function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; }
@@ -612,7 +833,7 @@
   $("back").addEventListener("click", () => { if (history.state && history.state.chat) history.back(); else { chat = null; route(); } });
   window.addEventListener("popstate", () => { if (chat) { chat = null; route(); } });   // 폰 뒤로 가기·화면 ‹ 둘 다 여기로
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; route(); }));
-  window.addEventListener("popstate", () => show("calsheet", false));   // 폰 뒤로 가기 = 넣기 칸 닫기
+  window.addEventListener("popstate", () => { resetRead(); show("calsheet", false); });   // 폰 뒤로 가기 = 넣기 칸 닫기
   $("cal-prev").addEventListener("click", () => moveMonth(-1));
   $("cal-next").addEventListener("click", () => moveMonth(1));
   $("cal-today").addEventListener("click", () => { picked = todayKey(); month = picked.slice(0, 7); drawCal(); });
@@ -620,8 +841,17 @@
   $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
   $("cf-close").addEventListener("click", closeSheet);
   $("calsheet").addEventListener("click", (e) => { if (e.target === $("calsheet")) closeSheet(); });
-  $("cf-allday").addEventListener("change", () => show("cf-times", !$("cf-allday").checked));
-  for (const b of $("cf-kinds").children) b.addEventListener("click", () => pickKind(b.dataset.k));
+  $("cf-allday").addEventListener("change", () => { show("cf-times", !$("cf-allday").checked); drawRemind(); fieldsChanged(); });
+  for (const id of ["cf-title", "cf-date", "cf-start", "cf-end", "cf-place"]) for (const type of ["input", "change"]) $(id).addEventListener(type, fieldsChanged);
+  show("cf-mic", !!Rec);   // 폰이 말 받아쓰기를 못 하면 단추를 숨긴다
+  $("cf-mic").addEventListener("click", calMic);
+  $("cf-read").addEventListener("click", readTyped);
+  $("cf-text").addEventListener("keydown", (e) => { if (e.key !== "Enter") return; e.preventDefault(); if (!e.isComposing) readTyped(); });   // 엔터가 「넣기」로 새지 않게
+  $("cf-photo").addEventListener("click", () => $("cf-file").click());
+  $("cf-file").addEventListener("change", (e) => { const files = [...e.target.files]; e.target.value = ""; readPhotos(files); });
+  $("cf-stop").addEventListener("click", stopRead);
+  $("cf-many").addEventListener("click", addMany);
+  for (const b of $("cf-kinds").children) b.addEventListener("click", () => { pickKind(b.dataset.k); fieldsChanged(); });
   $("calform").addEventListener("submit", addEvent);
   $("send").addEventListener("click", () => send("text"));
   $("mic").addEventListener("click", mic);

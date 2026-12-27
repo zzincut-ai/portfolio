@@ -169,6 +169,38 @@
   #calform .kinds button.k-마감 { background:var(--bad); color:#fff; } #calform .kinds button.k-이슈 { background:var(--busy); color:var(--ink); } #calform .kinds button.k-일정 { background:var(--blue); color:#fff; }
   #cf-msg { font-size:13.5px; color:var(--bad); min-height:18px; line-height:1.45; word-break:keep-all; overflow-wrap:anywhere; }
   #cf-msg.wait { color:var(--blue); }
+  /* 5차: 말·캡쳐로 넣기 · 알림 */
+  #calform #cf-text { flex:none; }
+  #calform .ask { display:flex; gap:8px; }
+  #calform .ask button { border:1px solid var(--line); background:#fff; border-radius:12px; height:44px; font-size:14.5px; font-weight:500; display:flex; align-items:center; justify-content:center; gap:6px; flex:1; min-width:0; }
+  #calform .ask button svg { width:19px; height:19px; flex:none; stroke:currentColor; fill:none; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  #calform .ask button.on { background:var(--bad); border-color:var(--bad); color:#fff; font-weight:800; }
+  #calform .ask button.go { border-color:var(--blue); background:var(--blue); color:#fff; font-weight:800; }
+  #calform .ask button:disabled { opacity:.45; }
+  .reading { display:flex; align-items:center; gap:10px; font-size:13.5px; color:var(--blue); font-weight:700; line-height:1.45; }
+  .reading span { flex:1; min-width:0; word-break:keep-all; overflow-wrap:anywhere; }
+  .reading.bad { color:var(--bad); }
+  #calform .reading button { border:0; background:var(--wash); border-radius:10px; padding:8px 14px; font-weight:800; font-size:13.5px; color:var(--ink); flex:none; }
+  #cf-list { display:flex; flex-direction:column; gap:6px; }
+  .found { display:flex; gap:8px; align-items:flex-start; border:1px solid var(--line); border-radius:12px; padding:9px 10px; }
+  .found.editing { border-color:var(--blue); background:var(--tint); }
+  .found.past, .found.done { opacity:.45; }
+  #calform .found input { width:20px; height:20px; margin:1px 0 0; flex:none; accent-color:var(--blue); }
+  .found .body { flex:1; min-width:0; }
+  .found .when { font-size:12.5px; color:var(--soft); }
+  .found .name { font-size:14.5px; font-weight:500; line-height:1.4; word-break:keep-all; overflow-wrap:anywhere; }
+  .found .meta { font-size:12px; color:var(--mute); margin-top:3px; display:flex; flex-wrap:wrap; gap:3px 7px; align-items:center; overflow-wrap:anywhere; }
+  .found .meta .tag { height:17px; line-height:17px; font-size:11px; letter-spacing:0; padding:0 6px; border-radius:6px; }
+  .check { background:var(--busy); color:var(--ink); border-radius:6px; padding:0 6px; font-weight:700; font-size:11px; line-height:17px; }
+  #calform .found button { border:0; background:none; color:var(--blue); font-size:12.5px; font-weight:700; padding:2px 0 2px 4px; flex:none; }
+  #calform button.many { border:0; border-radius:14px; padding:13px; background:var(--blue); color:#fff; font-weight:800; font-size:15.5px; flex:none; }
+  #calform button.many:disabled { opacity:.45; }
+  #cf-sum { font-size:12px; color:var(--mute); line-height:1.5; word-break:keep-all; }
+  #cf-sure { align-self:flex-start; }
+  .alarm { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .alarm > span { font-size:12.5px; color:var(--mute); width:100%; }
+  #calform .alarm button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:8px 12px; font-size:13.5px; font-weight:500; }
+  #calform .alarm button.on { background:var(--tint); border-color:var(--blue); color:var(--blue); font-weight:800; }
   #calform .acts { display:flex; gap:8px; }
   #calform .acts button { border:0; border-radius:14px; padding:14px; font-weight:800; font-size:15.5px; background:var(--wash); }
   #calform .acts button.go { flex:1; background:var(--blue); color:#fff; }
@@ -241,12 +273,25 @@
 <div id="calsheet" class="hide">
   <form id="calform" novalidate>
     <h3>일정 넣기</h3>
+    <input id="cf-text" maxlength="500" autocomplete="off" enterkeyhint="search" aria-label="말하거나 적어 줘" placeholder="말하거나 적어 줘 — 예: 내일 3시 대욱 미팅">
+    <div class="ask">
+      <button type="button" id="cf-mic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>말하기</button>
+      <button type="button" id="cf-photo"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg>사진</button>
+      <button type="button" class="go" id="cf-read">읽기</button>
+    </div>
+    <input id="cf-file" type="file" accept="image/*" multiple class="hide">
+    <div id="cf-state" class="reading hide" role="status"><span id="cf-state-t"></span><button type="button" id="cf-stop">그만</button></div>
+    <div id="cf-list" class="hide"></div>
+    <button type="button" class="many hide" id="cf-many"></button>
+    <div id="cf-sum" class="hide"></div>
     <label class="f">제목<input id="cf-title" maxlength="80" autocomplete="off" placeholder="무슨 일"></label>
     <label class="f">날짜<input id="cf-date" type="date"></label>
     <label class="allday"><input type="checkbox" id="cf-allday" checked> 종일</label>
     <div class="two hide" id="cf-times"><label class="f">시작<input id="cf-start" type="time"></label><label class="f">끝(안 적으면 1시간)<input id="cf-end" type="time"></label></div>
     <div class="kinds" id="cf-kinds"><button type="button" data-k="일정">일정</button><button type="button" data-k="마감">마감</button><button type="button" data-k="이슈">이슈</button></div>
     <label class="f">장소(안 적어도 돼)<input id="cf-place" maxlength="60" autocomplete="off"></label>
+    <div class="alarm"><span id="cf-remind-t">알림</span><div class="alarm" id="cf-remind"></div></div>
+    <span class="check hide" id="cf-sure">확인해 줘</span>
     <div id="cf-msg" role="status"></div>
     <div class="acts"><button type="button" id="cf-close">닫기</button><button type="submit" class="go" id="cf-go">넣기</button></div>
   </form>
@@ -254,6 +299,6 @@
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261227"></script>
+<script src="app.js?v=20261227b"></script>
 </body>
 </html>
