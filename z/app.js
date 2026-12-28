@@ -37,11 +37,25 @@
   let menu = null;   // {folders:[{id,folder,title,more}], left} — PC 일꾼이 창 목록에 같이 올린다(폴더 이름을 이 공개 파일에 안 적으려고)
   const folderTitle = (f) => { const m = menu && menu.folders.find((x) => x.folder === f); if (m) return m.title; const r = rooms.find((x) => x.folder === f); return r ? r.title : f; };
 
+  // 아래로 당겨 새로 고쳐도 보던 자리 그대로 (앱을 완전히 껐다 켜면 처음부터)
+  const HERE_KEY = "zz_here", TABS = ["wins", "cal", "board"];
+  function keepHere() { try { if (uid) sessionStorage.setItem(HERE_KEY, JSON.stringify({ tab, chat })); else sessionStorage.removeItem(HERE_KEY); } catch (e) { /* 못 적으면 처음 화면으로 갈 뿐 */ } }
+  function backHere() {
+    let was = {};
+    try { was = JSON.parse(sessionStorage.getItem(HERE_KEY) || "{}") || {}; } catch (e) { /* 깨졌으면 처음 화면 */ }
+    if (TABS.includes(was.tab)) tab = was.tab;
+    const c = was.chat;
+    if (c && ((c.kind === "win" && typeof c.name === "string") || (c.kind === "room" && c.room && c.room.id) || (c.kind === "new" && c.folder))) chat = c;
+    if (history.state && history.state.sheet) history.replaceState(null, "");   // 넣기 칸은 새로 고치면 닫힌다
+    if (location.hash === "#cal") { tab = "cal"; chat = null; history.replaceState(null, "", location.pathname + location.search); }   // 알림을 누르고 들어옴 — 다음 새로 고침까지 달력에 붙잡지 않게 지운다
+  }
+
   // ── 화면 고르기 ──
   async function route() {
     const { data } = await db.auth.getSession();
     uid = data.session ? data.session.user.id : null;
     const inChat = !!uid && !!chat, home = !!uid && !chat;
+    keepHere();
     show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") show("calsheet", false); if (!uid) calReset();
     show("v-chat", inChat); show("composer", inChat); show("tabs", home); show("strip", inChat && chat.kind === "win");
     show("back", inChat); show("mark", !inChat); show("out", home); show("pc", home); show("sub", inChat && chat.kind === "win");
@@ -890,7 +904,7 @@
   $("cal-next").addEventListener("click", () => moveMonth(1));
   $("cal-today").addEventListener("click", () => { picked = todayKey(); month = picked.slice(0, 7); drawCal(); });
   $("cal-add").addEventListener("click", openSheet);
-  if (location.hash === "#cal") tab = "cal";   // 알림을 누르고 들어옴
+  backHere();
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data === "cal" && uid) { chat = null; tab = "cal"; route(); } });
   $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
   $("cf-close").addEventListener("click", closeSheet);
