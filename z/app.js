@@ -1,4 +1,4 @@
-// 찐컷 앱 화면 (1차 2026-12-02 · 3차 12-08 화면 다시 짬: 폴더 → 켜진 창 → 그 창 대화).
+// 찐컷 앱 화면 (1차 2026-12-02 · 3차 12-08 화면 다시 짬: 폴더 → 켜진 창 → 그 창 대화 · 6차 12-28 앱이 직접 울림).
 // 열쇠·방 이름·내부 경로를 여기 넣지 않는다 — 방·창·글은 로그인 뒤 DB에서만 온다.
 // 화면에 넣는 글은 전부 textContent 로만 넣는다(받은 글을 HTML 로 풀지 않는다).
 (() => {
@@ -211,7 +211,7 @@
   }
 
   async function loadCal() {
-    resumeCal(); drawCal();
+    resumeCal(); drawCal(); drawRing();
     const head = await db.from("zz_app_window_tail").select("at").eq("name", "cal.book").maybeSingle();
     if (head.error || (head.data && head.data.at === bookAt)) return;   // 안 바뀌었으면 목록은 다시 안 받는다
     if (!head.data) { book = null; bookAt = null; drawCal(); return; }
@@ -802,6 +802,58 @@
     const u = new SpeechSynthesisUtterance(text.replace(/[✅⚠️📅📋🔒✓]/gu, "")); u.lang = "ko-KR"; speechSynthesis.cancel(); speechSynthesis.speak(u);
   }
 
+  // ── 6차: 이 폰에서 알림 켜기. 폰의 알림 주소를 PC 일꾼에게 알려 주면, 일정 알림 시각마다 앱이 울린다 ──
+  const RING_KEY = "zz_ring", canRing = "Notification" in window && "serviceWorker" in navigator && "PushManager" in window && !!cfg.ring;
+  let ringBusy = "", ringSynced = false;
+  const ringBytes = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const ringKept = () => { try { return localStorage.getItem(RING_KEY) || ""; } catch (e) { return ""; } };
+  const ringKeep = (v) => { try { localStorage.setItem(RING_KEY, v); } catch (e) { /* 못 적으면 다음에 단추가 다시 보인다 */ } };
+  const ringReg = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error("앱을 껐다 켜고 다시 눌러 줘")), 8000))]);
+
+  async function drawRing() {
+    const box = $("ring"), go = $("ring-go");
+    if (!canRing) { $("ring-t").textContent = "여기서는 알림이 안 돼 — 폰에 설치한 찐컷 앱에서 켜 줘"; show("ring-go", false); show("ring", true); return; }
+    const shut = Notification.permission === "denied";
+    const sub = Notification.permission === "granted" ? await ringReg().then((r) => r.pushManager.getSubscription()).catch(() => null) : null;
+    const on = !!sub && ringKept() === sub.endpoint;
+    box.classList.toggle("want", !on && !shut);
+    $("v-cal").insertBefore(box, on ? null : $("cal-grid"));   // 켜졌으면 맨 아래로 물러난다
+    $("ring-t").textContent = ringBusy || (shut ? "알림이 막혀 있어 — 폰 설정 → 앱 → 찐컷 → 알림을 켜 줘" : on ? "🔔 이 폰에서 알림이 켜져 있어" : "🔔 일정 시간에 이 폰이 울리게 할까?");
+    go.textContent = on ? "울려 보기" : "알림 켜기"; go.disabled = !!ringBusy; go.onclick = on ? ringTest : ringOn;
+    show("ring-go", !shut); show("ring", true);
+    if (sub && !on && ringKept() && !ringSynced && !ringBusy) { ringSynced = true; ringTell(sub, true); }   // 폰이 알림 주소를 바꿨으면 조용히 다시 알려 준다
+  }
+
+  async function ringTell(sub, quiet) {
+    const sent = await sendCal("cal-ring", { sub: sub.toJSON() });
+    if (sent.error) throw new Error(sent.error);
+    watchCal({ id: sent.id, title: "알림" }, (s) => { if (!quiet && s) calSay(s === "off" ? "PC가 켜지면 알림이 켜져" : "아직 켜는 중이야"); }, (ok, note) => {
+      ringBusy = "";
+      if (ok) ringKeep(sub.endpoint);
+      if (!quiet) { if (ok) calSay("🔔 알림을 켰어 — 방금 폰이 한 번 울렸을 거야. 안 울렸으면 폰 설정 → 앱 → 찐컷 → 알림에서 소리를 켜 줘"); else calFail(sent.id, "알림을 못 켰어 — " + note); }
+      drawRing();
+    });
+  }
+
+  async function ringOn() {
+    if (ringBusy) return;
+    try {
+      if ((await Notification.requestPermission()) !== "granted") { drawRing(); return; }
+      ringBusy = "켜는 중…"; drawRing();
+      const reg = await ringReg(), old = await reg.pushManager.getSubscription();
+      if (old) await old.unsubscribe();   // 누를 때마다 새 주소로 — 옛 열쇠로 묶인 주소가 남지 않게
+      await ringTell(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ringBytes(cfg.ring) }));
+    } catch (e) { ringBusy = ""; calFail("ring", "알림을 못 켰어 — " + String(e.message || e).slice(0, 80)); drawRing(); }
+  }
+
+  async function ringTest() {
+    if (ringBusy) return;
+    ringBusy = "보내는 중…"; drawRing();
+    const sent = await sendCal("cal-ring", { test: true, to: ringKept() });
+    if (sent.error) { ringBusy = ""; calFail("ring", sent.error); drawRing(); return; }
+    watchCal({ id: sent.id, title: "알림" }, (s) => { if (s) calSay(s === "off" ? "PC가 켜져야 울려 볼 수 있어" : "아직 보내는 중이야"); }, (ok, note) => { ringBusy = ""; if (ok) calSay("🔔 보냈어 — 폰이 울렸어?"); else { ringKeep(""); calFail(sent.id, note); } drawRing(); });
+  }
+
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   let rec = null;
   function listen(onText, onError, onEnd) {   // 말 받아쓰기 하나 켜기 (대화 · 달력이 같이 쓴다)
@@ -838,6 +890,8 @@
   $("cal-next").addEventListener("click", () => moveMonth(1));
   $("cal-today").addEventListener("click", () => { picked = todayKey(); month = picked.slice(0, 7); drawCal(); });
   $("cal-add").addEventListener("click", openSheet);
+  if (location.hash === "#cal") tab = "cal";   // 알림을 누르고 들어옴
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data === "cal" && uid) { chat = null; tab = "cal"; route(); } });
   $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
   $("cf-close").addEventListener("click", closeSheet);
   $("calsheet").addEventListener("click", (e) => { if (e.target === $("calsheet")) closeSheet(); });

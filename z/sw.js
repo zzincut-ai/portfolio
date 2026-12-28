@@ -1,8 +1,27 @@
-// 찐컷 앱 — 폰에 「앱 설치」가 뜨게 하는 최소 서비스 워커. 아무것도 저장(캐시)하지 않는다 — 늘 새 화면·새 글.
+// 찐컷 앱 — 폰에 「앱 설치」가 뜨게 하고, 일정 알림을 울리는 최소 서비스 워커. 아무것도 저장(캐시)하지 않는다 — 늘 새 화면·새 글.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== self.location.origin) return;   // Supabase 요청은 손대지 않음
   e.respondWith(fetch(e.request));
+});
+
+// 6차: PC 일꾼이 보낸 일정 알림 {t: 제목, b: 아래 줄, g: 이름표}. 손으로 치울 때까지 남는다
+self.addEventListener("push", (e) => {
+  let got = {};
+  try { got = (e.data && e.data.json()) || {}; } catch (err) { /* 못 읽어도 울리기는 한다 */ }
+  e.waitUntil(self.registration.showNotification(String(got.t || "찐컷 — 일정이 있어"), {
+    body: String(got.b || ""), tag: String(got.g || "zz"), renotify: true, requireInteraction: true,
+    vibrate: [400, 150, 400, 150, 600], icon: "../assets/logo/favicon-192.png", badge: "../assets/logo/favicon-192.png", lang: "ko",
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => new URL(c.url).pathname.startsWith(new URL(self.registration.scope).pathname));
+    if (!open) return self.clients.openWindow("./#cal");
+    open.postMessage("cal");
+    return open.focus();
+  }));
 });
