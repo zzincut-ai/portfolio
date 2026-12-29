@@ -4,7 +4,8 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== self.location.origin) return;   // Supabase 요청은 손대지 않음
-  e.respondWith(fetch(e.request));
+  // 화면(index.html)은 늘 서버에 새것이 있나 물어본다 — 안 그러면 올린 뒤 10분쯤 옛 화면이 뜬다(12/30 「치우기는 안 보이는데」)
+  e.respondWith(e.request.mode === "navigate" ? fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" }).catch(() => fetch(e.request)) : fetch(e.request));
 });
 
 // 6차: PC 일꾼이 보낸 일정 알림 {t: 제목, b: 아래 줄, g: 이름표}. 손으로 치울 때까지 남는다

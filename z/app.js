@@ -116,7 +116,7 @@
     if (s === "busy") meta.append(el("b", "", "일하는 중")); else if (s === "wait") meta.append(el("i", "", "네 답 기다림")); else meta.append(el("span", "", s === "asleep" ? "꺼 둠" : "쉼"));
     if (w.phone) meta.append(el("span", "", "폰에서 켬"));
     if (t && t.at) meta.append(el("span", "", ago(t.at)));
-    if (withFolder) meta.append(el("span", "", folderTitle(w.folder)));
+    if (withFolder) meta.append(el("span", "", folderTitle(areaOf(w))));
     body.append(el("div", "job", label(w)));
     if (w.now) body.append(el("div", "now", w.now)); else if (t && t.last) body.append(el("div", "last", plain(t.last)));
     body.append(meta);
@@ -131,7 +131,9 @@
     if (menu) { const b = el("button", "new", "＋ 새로 켜기"); b.type = "button"; b.addEventListener("click", () => openChat({ kind: "new", folder: menu.folders[0].id, more: false })); box.append(b); }
   }
 
-  // 7차 첫 화면: 무엇이 진행되고 있나 → 거기에 무엇을 시킬까. 폴더가 아니라 「지금 하는 중 · 시키면 이어 가」 로 가른다
+  // 11차 첫 화면: 폴더마다 무슨 일을 하고 있나 → 거기에 무엇을 시킬까 (준범 12/30 「폴더별로 하고 있는 일들이 보이는 게 편했어」)
+  const areaOf = (w) => w.area || w.folder;   // 본사에서 켰어도 하는 일이 다른 폴더 것이면 그 폴더로(app/area.py)
+  const SHUT_KEY = "zz_shut"; let shutFolders = new Set(); try { shutFolders = new Set([].concat(JSON.parse(localStorage.getItem(SHUT_KEY) || "[]"))); } catch (e) { /* 깨졌으면 다 펼친다 */ }
   const RECENT_MS = 24 * 3600000, openGroups = new Set();
   const lastAt = (w) => { const t = tails[w.name]; return Math.max(new Date((t && t.at) || 0).getTime() || 0, new Date(w.sum_at || 0).getTime() || 0); };
   function group(box, id, title, list, folded) {
@@ -142,7 +144,7 @@
       f.addEventListener("click", () => { if (open) openGroups.delete(id); else openGroups.add(id); drawFolders(); });
       box.append(f);
     } else { const s = el("div", "sec"); s.append(el("b", "", title + " " + list.length)); box.append(s); }
-    if (open) for (const w of list) box.append(winCard(w, true));
+    if (open) for (const w of list) box.append(winCard(w, id === "asleep"));
   }
 
   function drawFolders() {
@@ -154,10 +156,19 @@
       return;
     }
     const late = (a, b) => lastAt(b) - lastAt(a) || label(a).localeCompare(label(b));
-    const awake = wins.filter((w) => !w.asleep).sort(late), quiet = awake.filter((w) => !w.busy);
-    group(box, "busy", "지금 하는 중", awake.filter((w) => w.busy), false);
-    group(box, "ready", "시키면 이어 가", quiet.filter((w) => Date.now() - lastAt(w) < RECENT_MS), false);
-    group(box, "still", "하루 넘게 쉰 창", quiet.filter((w) => Date.now() - lastAt(w) >= RECENT_MS), true);
+    const rank = { busy: 0, wait: 1, idle: 2 }, by = new Map(), old = (w) => !w.busy && lastAt(w) > 0 && Date.now() - lastAt(w) >= RECENT_MS;   // 기록이 아직 없으면 막 켠 창이다 — 접지 않는다
+    for (const w of wins.filter((x) => !x.asleep)) { const f = areaOf(w); if (!by.has(f)) by.set(f, []); by.get(f).push(w); }
+    const spot = (f) => { const i = menu ? menu.folders.findIndex((x) => x.folder === f) : -1; return i < 0 ? 99 : i; };   // 늘 같은 차례 — 찾던 자리에 있게
+    for (const f of [...by.keys()].sort((a, b) => spot(a) - spot(b) || a.localeCompare(b))) {
+      const list = by.get(f).sort((a, b) => rank[stateOf(a)] - rank[stateOf(b)] || late(a, b)), busy = list.filter((w) => w.busy).length, wait = list.filter((w) => stateOf(w) === "wait").length, open = !shutFolders.has(f);
+      const head = el("button", "fold" + (open ? " open" : "")), st = el("span", "st"); head.type = "button"; head.setAttribute("aria-expanded", String(open));
+      st.append(el("span", "dot" + (busy ? " busy" : wait ? " wait" : "")), document.createTextNode([busy ? busy + " 일하는 중" : "", wait ? wait + " 네 답 기다림" : ""].filter(Boolean).join(" · ") || "쉼"));
+      head.append(el("b", "", folderTitle(f)), st, el("span", "arr", open ? "▲" : "▼"));
+      head.addEventListener("click", () => { if (open) shutFolders.add(f); else shutFolders.delete(f); try { localStorage.setItem(SHUT_KEY, JSON.stringify([...shutFolders])); } catch (e) { /* 못 적으면 다음에 펼쳐질 뿐 */ } drawFolders(); });
+      box.append(head); if (!open) continue;
+      for (const w of list.filter((x) => !old(x))) box.append(winCard(w));
+      group(box, "old:" + f, "하루 넘게 쉰 창", list.filter(old), true);
+    }
     group(box, "asleep", "꺼 둔 대화", wins.filter((w) => w.asleep).sort(late), true);
   }
 
@@ -842,7 +853,7 @@
     const w = winOf(chat.name);
     $("title").textContent = w ? label(w) : chat.name;
     const sub = $("sub"); sub.replaceChildren();
-    if (w) { const s = stateOf(w); sub.append(el("span", "dot" + (s === "busy" ? " busy" : s === "wait" ? " wait" : "")), document.createTextNode(stateText[s] + " · " + folderTitle(w.folder))); }
+    if (w) { const s = stateOf(w); sub.append(el("span", "dot" + (s === "busy" ? " busy" : s === "wait" ? " wait" : "")), document.createTextNode(stateText[s] + " · " + folderTitle(areaOf(w)))); }
     else sub.append(el("span", "dot off"), document.createTextNode(chat.fresh && Date.now() - chat.fresh < 90000 ? "막 켜진 참이야" : "이 창은 닫혔어 — 보낸 글은 안 넘어가"));
     show("working", !!w && w.busy);
     const b = $("brief"); b.replaceChildren(); show("brief", !!w && !!w.now);
