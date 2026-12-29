@@ -46,7 +46,14 @@
     const c = was.chat;
     if (c && ((c.kind === "win" && typeof c.name === "string") || (c.kind === "room" && c.room && c.room.id) || (c.kind === "new" && c.folder))) chat = c;
     if (history.state && history.state.sheet) history.replaceState(null, "");   // 넣기 칸은 새로 고치면 닫힌다
-    if (location.hash === "#cal") { tab = "cal"; chat = null; history.replaceState(null, "", location.pathname + location.search); }   // 알림을 누르고 들어옴 — 다음 새로 고침까지 달력에 붙잡지 않게 지운다
+    if (location.hash.startsWith("#cal")) { tab = "cal"; chat = null; try { aimCal(decodeURIComponent(location.hash.slice(5))); } catch (e) { /* 깨진 주소면 그냥 달력 */ } history.replaceState(null, "", location.pathname + location.search); }   // 알림을 누르고 들어옴 — 다음 새로 고침까지 달력에 붙잡지 않게 지운다
+  }
+
+  // 알림 이름표(일정 번호|날|시각|몇 분 전) → 그날을 펴고 그 일정을 연다
+  function aimCal(tag) {
+    const [id, day] = String(tag || "").split("|");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "")) return;
+    picked = day; month = day.slice(0, 7); openEv = id; aimed = true;
   }
 
   // ── 화면 고르기 ──
@@ -208,8 +215,8 @@
     const t = el("button", "t", r.t); t.type = "button"; t.addEventListener("click", () => { todoOpen = open ? "" : r.k; todoForm = ""; drawTodos(true); });
     card.append(t);
     if (top && r.g) card.append(el("div", "gain", "하면 " + r.g));
-    const by = el("div", "by"); if (due) by.append(el(r.h ? "b" : "span", "", due)); if (r.a === "정하기") by.append(el("span", "", "정할 것")); if (r.c || r.b) by.append(el("span", "", r.c || r.b)); if (!open && r.m && !top) by.append(el("span", "", "눌러서 자세히")); card.append(by);
-    if (open && r.m) card.append(el("div", "more-t", r.m));
+    const by = el("div", "by"); if (due) by.append(el(r.h ? "b" : "span", "", due)); if (r.a === "정하기") by.append(el("span", "", "정할 것")); if (r.c || r.b) by.append(el("span", "", r.c || r.b)); if (!open && r.x) by.append(el("span", "hint", r.x.h ? "눌러서 하는 법 보기" : "눌러서 자세히")); else if (!open && r.m && !top) by.append(el("span", "", "눌러서 자세히")); card.append(by);
+    if (open && r.x) card.append(howBox(r.x, r.t)); else if (open && r.m) card.append(el("div", "more-t", r.m));
     if (todoForm === r.k) {
       const f = el("textarea"); f.placeholder = "어떻게 할지 적어"; f.maxLength = 500; card.append(f);
       const acts = el("div", "acts"), no = el("button", "", "그만"), yes = el("button", "go", busy || "답 보내기"); no.type = yes.type = "button"; yes.disabled = no.disabled = !!busy;
@@ -322,6 +329,31 @@
     return map;
   }
 
+  // ── 8차: 「이게 뭔지 · 하는 법 · 말할 것」 — 달력과 정할 것이 같이 쓴다. 글은 PC(app/notes.py)가 나눠서 올린다 ──
+  const PHONE_NO = /(?<![\d-])(0\d{1,2}-\d{3,4}-\d{4}|1\d{3}-\d{4})(?![\d-])/;
+  async function copyText(text, b) {
+    let done = false;
+    try { await navigator.clipboard.writeText(text); done = true; } catch (e) {
+      const t = el("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0"; document.body.append(t); t.select(); try { done = document.execCommand("copy"); } catch (e2) { /* 아래에서 말한다 */ } t.remove();
+    }
+    const was = b.textContent; b.textContent = done ? "복사했어" : "복사가 안 돼 — 길게 눌러 줘"; setTimeout(() => { b.textContent = was; }, 1800);
+  }
+  function howBox(x, title) {
+    const box = el("div", "how"), part = (name) => { const d = el("div"); d.append(el("h4", "", name)); box.append(d); return d; };
+    if (x.w) part("이게 뭐냐면").append(el("p", "", x.w));
+    if (x.h && x.h.length) { const ol = el("ol"); for (const s of x.h) ol.append(el("li", "", s)); part("하는 법").append(ol); }
+    const no = (title + " " + (x.h || []).join(" ")).match(PHONE_NO);
+    if (x.y || no) {
+      const d = part(x.y ? "말할 것" : "전화"); if (x.y) d.append(el("div", "sayit", x.y));
+      const btns = el("div", "btns");
+      if (x.y) { const c = el("button", "", "복사"); c.type = "button"; c.addEventListener("click", (e) => { e.stopPropagation(); copyText(x.y, c); }); btns.append(c); }
+      if (no) { const a = el("a", "", no[1] + " 전화"); a.href = "tel:" + no[1].replace(/-/g, ""); btns.append(a); }
+      d.append(btns);
+    }
+    return box;
+  }
+
+  let openEv = "", aimed = false;   // aimed = 알림을 누르고 와서 그 일정으로 한 번 내려간다
   function evCard(ev, when, jump) {
     const row = el(jump ? "button" : "div", "ev"); if (jump) row.type = "button";
     const body = el("div", "body"), meta = el("div", "meta");
@@ -330,7 +362,10 @@
     if (ev.n > 1) meta.append(el("span", "", shortDay(ev.d) + "부터 " + ev.n + "일"));
     if (ev.p) meta.append(el("span", "", ev.p));
     if (!jump && ev.k !== "쉬는날" && alarmText(ev)) meta.append(el("span", "", alarmText(ev)));
-    body.append(el("div", "name", ev.t), meta);
+    const open = !jump && ev.x && openEv === ev.id;
+    if (ev.x) meta.append(el("span", "hint", open ? "접기" : (jump ? "" : "눌러서 ") + (ev.x.h ? "하는 법 보기" : "자세히")));
+    if (!jump && ev.x) { const b = el("button", "open"); b.type = "button"; b.setAttribute("aria-expanded", String(open)); b.append(el("div", "name", ev.t), meta); b.addEventListener("click", () => { openEv = open ? "" : ev.id; drawCal(true); }); body.append(b); }
+    else body.append(el("div", "name", ev.t), meta);
     row.append(el("div", "when", when), body);
     if (jump) row.addEventListener("click", jump);
     else if (ev.a) {
@@ -338,10 +373,12 @@
       x.addEventListener("click", () => removeEvent(ev));
       row.append(x);
     }
+    if (open) { row.classList.add("wide"); row.append(howBox(ev.x, ev.t)); }
     return row;
   }
 
-  function drawCal() {
+  function drawCal(force) {
+    if (force) calDrawn = "";
     const today = todayKey(), sig = [bookAt, book ? book.length : -1, month, picked, today, [...deleting].join()].join("|");
     if (sig === calDrawn) return;
     calDrawn = sig;
@@ -355,7 +392,7 @@
       const c = el("button", "cell" + (key.slice(0, 7) !== month ? " dim" : "") + (key === today ? " today" : "") + (key === picked ? " sel" : "")); c.type = "button";
       const red = list.some((e) => e.k === "쉬는날") || i % 7 === 0;
       c.append(el("span", "num" + (key === today ? "" : red ? " red" : i % 7 === 6 ? " sat" : ""), String(Number(key.slice(8)))));
-      for (const ev of list.slice(0, 2)) c.append(el("span", "tag k-" + ev.k, ev.t.slice(0, 6)));
+      for (const ev of list.slice(0, 2)) c.append(el("span", "tag k-" + ev.k, ev.t.replace(/^\[[^\]]{1,8}\]\s*/, "").slice(0, 6)));   // 칸이 좁아 [지원금] 같은 머리말은 뺀다
       if (list.length > 2) c.append(el("span", "plus", "+" + (list.length - 2)));
       c.setAttribute("aria-label", shortDay(key) + " 일정 " + list.length + "개");
       c.addEventListener("click", () => { picked = key; month = key.slice(0, 7); drawCal(); });
@@ -372,9 +409,10 @@
     const next = (book || []).filter((e) => addDays(e.d, (e.n || 1) - 1) >= today).sort((a, b) => (a.d + a.s).localeCompare(b.d + b.s)).slice(0, 7);
     for (const ev of next) {
       const at = ev.d < today ? today : ev.d;
-      soon.append(evCard(ev, shortDay(at) + (ev.s ? " " + ev.s : ""), () => { picked = at; month = at.slice(0, 7); drawCal(); $("v-cal").scrollTop = 0; }));
+      soon.append(evCard(ev, shortDay(at) + (ev.s ? " " + ev.s : ""), () => { picked = at; month = at.slice(0, 7); openEv = ev.x ? ev.id : ""; drawCal(true); if (openEv) $("cal-day").scrollIntoView({ block: "start" }); else $("v-cal").scrollTop = 0; }));
     }
     if (book && !next.length) soon.append(el("div", "empty", "다가오는 일정이 없어."));
+    if (aimed && book) { aimed = false; $("cal-day").scrollIntoView({ block: "start" }); }
   }
 
   function moveMonth(step) {
@@ -430,7 +468,7 @@
 
   // 알림 분 → 말. 종일은 그날 0시부터 거꾸로 센 값이다
   function alarmName(min, allday) {
-    if (!allday) return min === 1440 ? "하루 전" : min && min % 1440 === 0 ? min / 1440 + "일 전" : min && min % 60 === 0 ? min / 60 + "시간 전" : min + "분 전";
+    if (!allday) return min === 0 ? "그 시각에" : min === 1440 ? "하루 전" : min && min % 1440 === 0 ? min / 1440 + "일 전" : min && min % 60 === 0 ? min / 60 + "시간 전" : min + "분 전";
     const days = Math.ceil(min / 1440), at = days * 1440 - min, h = Math.floor(at / 60), mm = at % 60;
     if (days < 1) return "그날 0시";
     const clock = h === 0 ? "자정" : h < 6 ? "새벽 " + h + "시" : h < 12 ? "아침 " + h + "시" : h === 12 ? "낮 12시" : h < 18 ? "낮 " + (h - 12) + "시" : "밤 " + (h - 12) + "시";
@@ -986,7 +1024,7 @@
   $("cal-today").addEventListener("click", () => { picked = todayKey(); month = picked.slice(0, 7); drawCal(); });
   $("cal-add").addEventListener("click", openSheet);
   backHere();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data === "cal" && uid) { chat = null; tab = "cal"; route(); } });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { const d = e.data; if (!uid || !(d === "cal" || (d && d.cal))) return; chat = null; tab = "cal"; if (d.cal) aimCal(d.g); calDrawn = ""; route(); });
   $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
   $("cf-close").addEventListener("click", closeSheet);
   $("calsheet").addEventListener("click", (e) => { if (e.target === $("calsheet")) closeSheet(); });

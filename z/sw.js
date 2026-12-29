@@ -13,15 +13,16 @@ self.addEventListener("push", (e) => {
   try { got = (e.data && e.data.json()) || {}; } catch (err) { /* 못 읽어도 울리기는 한다 */ }
   e.waitUntil(self.registration.showNotification(String(got.t || "찐컷 — 일정이 있어"), {
     body: String(got.b || ""), tag: String(got.g || "zz"), renotify: true, requireInteraction: true,
-    vibrate: [400, 150, 400, 150, 600], icon: "../assets/logo/favicon-192.png", badge: "../assets/logo/favicon-192.png", lang: "ko",
+    vibrate: [400, 150, 400, 150, 600], icon: "../assets/logo/favicon-192.png", badge: "../assets/logo/favicon-192.png", lang: "ko", data: { g: String(got.g || "") },
   }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => new URL(c.url).pathname.startsWith(new URL(self.registration.scope).pathname));
-    if (!open) return self.clients.openWindow("./#cal");
-    open.postMessage("cal");
+    const g = (e.notification.data && e.notification.data.g) || "";
+    if (!open) return self.clients.openWindow("./#cal=" + encodeURIComponent(g));   // 그 일정까지 바로 연다
+    open.postMessage({ cal: 1, g });
     return open.focus();
   }));
 });

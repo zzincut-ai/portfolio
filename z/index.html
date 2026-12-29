@@ -159,6 +159,19 @@
   .win .go { flex:none; align-self:center; font-size:12.5px; font-weight:800; color:var(--blue); background:var(--tint); border-radius:999px; padding:7px 11px; }
   .undo { border:0; background:none; color:var(--blue); font-weight:800; font-size:14px; text-decoration:underline; padding:0 0 0 8px; }
   #v-board .sec { margin-top:16px; }
+  /* 8차: 뭔지 · 하는 법 · 말할 것 — 달력과 정할 것이 같이 쓴다 */
+  .how { margin-top:12px; display:flex; flex-direction:column; gap:12px; font-size:15px; line-height:1.6; word-break:keep-all; overflow-wrap:anywhere; color:var(--ink); }
+  .how h4 { margin:0 0 4px; font-size:12.5px; font-weight:800; color:var(--blue); }
+  .how p { margin:0; }
+  .how ol { margin:0; padding-left:22px; display:flex; flex-direction:column; gap:7px; }
+  .how .sayit { background:var(--wash); border-radius:12px; padding:12px 13px; white-space:pre-line; }
+  .how .btns { display:flex; gap:8px; margin-top:8px; }
+  .how .btns button, .how .btns a { flex:1; text-align:center; border:0; border-radius:11px; padding:11px 0; font-size:14.5px; font-weight:800; background:var(--blue); color:#fff; text-decoration:none; }
+  .how .btns button { background:#fff; color:var(--blue); box-shadow:inset 0 0 0 1.5px var(--blue); }
+  .ev .open { width:100%; border:0; background:none; padding:0; text-align:left; color:inherit; font:inherit; }
+  .ev .hint, .td .hint { color:var(--blue); font-weight:700; }
+  .ev.wide { flex-wrap:wrap; }
+  .ev.wide .how { flex-basis:100%; }
   /* 7차: 정할 것 — 네가 할 것을 한 칸으로 */
   .td { border:1px solid var(--line); border-radius:14px; background:#fff; padding:13px 14px; margin-bottom:8px; }
   .td.top { border-color:var(--blue); background:var(--tint); }
@@ -326,6 +339,6 @@
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=20261228"></script>
-<script src="app.js?v=20261229"></script>
+<script src="app.js?v=20261229b"></script>
 </body>
 </html>
