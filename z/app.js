@@ -172,6 +172,7 @@
 
   // ── 10차: 지문으로 누르는 「올릴까?」 카드. 지문은 화면에 보이는 그 글(c)에 찍히고, 맞는지는 PC(app/cards.py)가 본다 ──
   let cards = null, cardsAt = null, cardsDrawn = "", cardBusy = "", cardWord = "";
+  let cardOff = []; try { cardOff = [].concat(JSON.parse(localStorage.getItem("zz_card_off") || "[]")); } catch (e) { /* 깨졌으면 다 보인다 */ }   // 다 끝난 카드 가운데 이 폰에서 치운 것
   const cardHash = {};   // 누르는 순간 바로 지문 창이 뜨게 미리 셈해 둔다
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const unb64u = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -217,7 +218,7 @@
   }
 
   function drawCards() {
-    const now = Date.now(), live = ((cards && cards.cards) || []).map((c) => { try { return { ...c, v: JSON.parse(c.c) }; } catch (e) { return null; } }).filter((c) => c && (c.s !== "기다림" || new Date(c.v.until).getTime() > now));
+    const now = Date.now(), live = ((cards && cards.cards) || []).map((c) => { try { return { ...c, v: JSON.parse(c.c) }; } catch (e) { return null; } }).filter((c) => c && !cardOff.includes(c.id) && (c.s !== "기다림" || new Date(c.v.until).getTime() > now));
     const opening = !!(cards && !cards.keys.length && cards.open && new Date(cards.open).getTime() > now);   // PC에서 등록을 열어 둔 동안만
     const box = $("cards"), sig = JSON.stringify([live.map((c) => [c.id, c.s, c.m]), cards && cards.keys.length, opening, cardBusy, cardWord]);
     if (sig === cardsDrawn) return;
@@ -231,6 +232,7 @@
       const v = c.v, wait = c.s === "기다림", card = el("div", "askup" + (wait ? "" : c.s === "올라감" ? " done" : c.s === "못 올림" ? " bad" : ""));
       card.append(el("div", "top", wait ? "올릴까?" : c.s === "올라감" ? "올라갔어" : c.s === "못 올림" ? "못 올렸어" : c.s), el("h3", "", v.what), el("div", "to", v.name + " · " + v.where));
       if (!wait && c.m) card.append(el("p", "", c.m));
+      if (c.s === "올라감" || c.s === "못 올림") { const x = el("button", "off", "치우기"); x.type = "button"; x.addEventListener("click", () => { cardOff = cardOff.concat(c.id).slice(-20); try { localStorage.setItem("zz_card_off", JSON.stringify(cardOff)); } catch (e) { /* 못 적으면 다음에 다시 보일 뿐 */ } drawCards(); }); card.append(x); }
       if (wait || c.s === "올리는 중") {
         for (const x of v.lines || []) card.append(el("p", "", x));
         const d = el("details"); d.dataset.id = c.id; d.open = opened.includes(c.id);
