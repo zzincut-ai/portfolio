@@ -155,6 +155,26 @@
   .ev .meta { font-size:12px; color:var(--mute); margin-top:4px; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; overflow-wrap:anywhere; }
   .ev .meta .tag { height:17px; line-height:17px; font-size:11px; letter-spacing:0; padding:0 6px; border-radius:6px; }
   .ev .del { border:0; background:none; color:var(--mute); font-size:12.5px; padding:2px 0 2px 6px; flex:none; }
+  #folders .win { width:100%; margin-left:0; }
+  .win .go { flex:none; align-self:center; font-size:12.5px; font-weight:800; color:var(--blue); background:var(--tint); border-radius:999px; padding:7px 11px; }
+  .undo { border:0; background:none; color:var(--blue); font-weight:800; font-size:14px; text-decoration:underline; padding:0 0 0 8px; }
+  #v-board .sec { margin-top:16px; }
+  /* 7차: 정할 것 — 네가 할 것을 한 칸으로 */
+  .td { border:1px solid var(--line); border-radius:14px; background:#fff; padding:13px 14px; margin-bottom:8px; }
+  .td.top { border-color:var(--blue); background:var(--tint); }
+  .td .t { width:100%; border:0; background:none; padding:0; text-align:left; font-size:15.5px; font-weight:700; line-height:1.45; color:var(--ink); word-break:keep-all; overflow-wrap:anywhere; }
+  .td.top .t { font-size:17px; font-weight:800; }
+  .td .by { font-size:12.5px; color:var(--mute); margin-top:5px; display:flex; flex-wrap:wrap; gap:4px 10px; }
+  .td .by b { color:var(--bad); font-weight:800; }
+  .td .gain { font-size:14px; line-height:1.5; margin-top:5px; word-break:keep-all; }
+  .td .more-t { font-size:13.5px; line-height:1.6; color:var(--soft); margin-top:8px; word-break:keep-all; overflow-wrap:anywhere; }
+  .td .acts { display:flex; gap:8px; margin-top:11px; }
+  .td .acts button { flex:1; border:0; border-radius:11px; padding:10px 0; font-size:14px; font-weight:800; background:var(--wash); color:var(--ink); }
+  .td.top .acts button { background:#fff; }
+  .td .acts button.go { background:var(--blue); color:#fff; }
+  .td .acts button:disabled { opacity:.45; }
+  .td textarea { width:100%; border:1px solid var(--line); border-radius:12px; padding:11px 12px; font:inherit; font-size:16px; margin-top:10px; min-height:74px; background:#fff; color:var(--ink); }
+  .foldrow { width:100%; border:0; border-radius:12px; background:var(--wash); padding:13px 14px; margin:4px 0 8px; display:flex; justify-content:space-between; font-size:14.5px; font-weight:700; color:var(--soft); }
   /* 6차: 이 폰에서 알림 켜기 */
   .ring { margin:6px 4px 10px; border:1px solid var(--line); border-radius:14px; padding:12px 13px; display:flex; gap:10px; align-items:center; background:#fff; }
   .ring.want { border-color:var(--blue); background:var(--tint); }
@@ -240,7 +260,7 @@
 </main>
 
 <main id="v-wins" class="hide"><div id="mine"></div><div id="folders"></div></main>
-<main id="v-board" class="hide"><div class="sec"><span>네가 정할 것 · 직접 할 것</span></div><div id="board"></div></main>
+<main id="v-board" class="hide"><div id="todo-say" class="cal-note say hide"></div><div id="todos"></div><div id="board"></div></main>
 <main id="v-cal" class="hide">
   <div class="cal-top"><h2 id="cal-title"></h2><button type="button" class="nav" id="cal-prev" aria-label="지난달">‹</button><button type="button" class="nav" id="cal-next" aria-label="다음달">›</button><button type="button" id="cal-today">오늘</button></div>
   <div id="ring" class="ring hide"><span id="ring-t"></span><button type="button" id="ring-go"></button></div>
@@ -306,6 +326,6 @@
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=20261228"></script>
-<script src="app.js?v=20261228b"></script>
+<script src="app.js?v=20261229"></script>
 </body>
 </html>

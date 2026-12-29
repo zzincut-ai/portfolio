@@ -13,7 +13,6 @@
   let uid = null, tab = "wins", chat = null, timer = null, ticks = 0;
   let wins = [], tails = {}, rooms = [], pcOld = true, pcAt = null;
   let turns = [], msgs = [], drawn = "", waitingAsk = new Set(), spoken = new Set();
-  const openFolders = new Set(JSON.parse(localStorage.getItem("zz_open") || "[]"));
   const opened = new Set();   // 「더 보기」로 펼친 말
 
   const fmt = (ms) => new Date(ms).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
@@ -98,7 +97,7 @@
 
   // ── 첫 화면: 폴더 → 켜진 창 ──
   function drawHome() {
-    if (tab === "wins") { drawMine(); drawFolders(); } else if (tab === "cal") loadCal(); else drawBoard();
+    if (tab === "wins") { drawMine(); drawFolders(); } else if (tab === "cal") loadCal(); else loadTodos();
   }
 
   // 창 하나 = 무슨 일 · 지금 · 네가 할 것. 정리가 아직 없으면 마지막 말 한 줄을 대신 보여 준다
@@ -112,20 +111,30 @@
     if (withFolder) meta.append(el("span", "", folderTitle(w.folder)));
     body.append(el("div", "job", label(w)));
     if (w.now) body.append(el("div", "now", w.now)); else if (t && t.last) body.append(el("div", "last", plain(t.last)));
-    if (todo) { const d = el("div", "todo-line"); d.append(el("em", "", "네가 할 것"), document.createTextNode(todo)); body.append(d); }
     body.append(meta);
     row.append(el("span", "dot" + (s === "busy" ? " busy" : s === "wait" ? " wait" : s === "asleep" ? " off" : "")), body);
+    row.append(el("span", "go", "시키기"));
     row.addEventListener("click", () => openChat({ kind: "win", name: w.name }));
     return row;
   }
 
-  function drawMine() {
+  function drawMine() {   // 맨 위 = 새로 켜기 한 줄. 네가 할 것은 「정할 것」 칸으로 옮겼다(7차)
     const box = $("mine"); box.replaceChildren();
-    const list = wins.filter((w) => todoOf(w));
     if (menu) { const b = el("button", "new", "＋ 새로 켜기"); b.type = "button"; b.addEventListener("click", () => openChat({ kind: "new", folder: menu.folders[0].id, more: false })); box.append(b); }
-    if (!wins.length) return;
-    const sec = el("div", "sec"); sec.append(el("b", "", list.length ? "네가 할 것 " + list.length : "지금 네가 할 것은 없어")); box.append(sec);
-    for (const w of list) box.append(winCard(w, true));
+  }
+
+  // 7차 첫 화면: 무엇이 진행되고 있나 → 거기에 무엇을 시킬까. 폴더가 아니라 「지금 하는 중 · 시키면 이어 가」 로 가른다
+  const RECENT_MS = 24 * 3600000, openGroups = new Set();
+  const lastAt = (w) => { const t = tails[w.name]; return Math.max(new Date((t && t.at) || 0).getTime() || 0, new Date(w.sum_at || 0).getTime() || 0); };
+  function group(box, id, title, list, folded) {
+    if (!list.length) return;
+    const open = !folded || openGroups.has(id);
+    if (folded) {
+      const f = el("button", "foldrow"); f.type = "button"; f.append(el("span", "", title + " " + list.length), el("span", "", open ? "접기" : "펼치기"));
+      f.addEventListener("click", () => { if (open) openGroups.delete(id); else openGroups.add(id); drawFolders(); });
+      box.append(f);
+    } else { const s = el("div", "sec"); s.append(el("b", "", title + " " + list.length)); box.append(s); }
+    if (open) for (const w of list) box.append(winCard(w, true));
   }
 
   function drawFolders() {
@@ -136,28 +145,12 @@
       if (any) { const b = el("button", "ghost", "할 일로 적어 두기"); b.type = "button"; b.addEventListener("click", () => openChat({ kind: "room", room: any })); box.append(b); }
       return;
     }
-    const awake = wins.filter((w) => !w.asleep), rest = wins.filter((w) => w.asleep);
-    if (rest.length) { const s = el("div", "sec"); s.append(el("b", "", "쉬는 대화"), el("span", "", "말 걸면 다시 켜져")); box.append(s); for (const w of rest) box.append(winCard(w, true)); }
-    const by = {}; for (const w of awake) (by[w.folder] = by[w.folder] || []).push(w);
-    const order = { busy: 0, wait: 1, idle: 2 };
-    const folders = Object.keys(by).sort((a, b) => by[b].length - by[a].length || a.localeCompare(b));
-    if (localStorage.getItem("zz_open") === null) { openFolders.add(folders[0]); localStorage.setItem("zz_open", JSON.stringify([...openFolders])); }   // 처음 한 번만 가장 큰 폴더를 열어 둔다 — 그 뒤엔 닫으면 닫힌 채로
-    const busyAll = wins.filter((w) => w.busy).length;
-    const sec = el("div", "sec"); sec.append(el("b", "", "전체"), el("span", "", "켜진 창 " + awake.length + (busyAll ? " · 일하는 중 " + busyAll : ""))); box.append(sec);
-    for (const f of folders) {
-      const list = by[f].slice().sort((a, b) => order[stateOf(a)] - order[stateOf(b)] || label(a).localeCompare(label(b)));
-      const open = openFolders.has(f), busy = list.filter((w) => w.busy).length, wait = list.filter((w) => stateOf(w) === "wait").length;
-      const head = el("button", "fold" + (open ? " open" : "")); head.type = "button";
-      const st = el("span", "st");
-      if (busy) { st.append(el("span", "dot busy"), document.createTextNode(busy + " 일하는 중")); }
-      else if (wait) { st.append(el("span", "dot wait"), document.createTextNode(wait + " 네 답 기다림")); }
-      else { st.append(el("span", "dot"), document.createTextNode("쉼")); }
-      head.append(el("b", "", folderTitle(f)), el("span", "cnt", "창 " + list.length), st, el("span", "arr", open ? "▲" : "▼"));
-      head.addEventListener("click", () => { if (open) openFolders.delete(f); else openFolders.add(f); localStorage.setItem("zz_open", JSON.stringify([...openFolders])); drawFolders(); });
-      box.append(head);
-      if (!open) continue;
-      for (const w of list) box.append(winCard(w));
-    }
+    const late = (a, b) => lastAt(b) - lastAt(a) || label(a).localeCompare(label(b));
+    const awake = wins.filter((w) => !w.asleep).sort(late), quiet = awake.filter((w) => !w.busy);
+    group(box, "busy", "지금 하는 중", awake.filter((w) => w.busy), false);
+    group(box, "ready", "시키면 이어 가", quiet.filter((w) => Date.now() - lastAt(w) < RECENT_MS), false);
+    group(box, "still", "하루 넘게 쉰 창", quiet.filter((w) => Date.now() - lastAt(w) >= RECENT_MS), true);
+    group(box, "asleep", "꺼 둔 대화", wins.filter((w) => w.asleep).sort(late), true);
   }
 
   // 할 일 표의 한 줄 → 짧은 제목 + 나머지. 굵은 글(**…**)이 앞에 있으면 그것이 제목이고, 없으면 첫 「 — 」 앞까지.
@@ -167,6 +160,94 @@
     if (bold) return { short: plain(bold[1]).trim(), rest: plain(bold[2]).replace(/^[—·\s]+/, "") };
     const at = clean.indexOf(" — ");
     return at > 5 ? { short: clean.slice(0, at), rest: clean.slice(at + 3) } : { short: clean, rest: "" };
+  }
+
+  // ── 정할 것 (7차): 네가 할 것을 한 칸으로 — 먼저 할 것 · 창이 기다리는 것 · 이번 주, 나머지는 접어 둔다 ──
+  const WEEK_SHOW = 6, WIN_TODO_MS = 3 * 86400000;
+  let todos = null, todosAt = null, todoOpen = "", todoForm = "";
+  const todoBusy = new Map(), todoFold = new Set();
+  function todoSay(text, undo) {
+    const box = $("todo-say"); box.replaceChildren();
+    if (text) { box.append(document.createTextNode(text)); if (undo) { const b = el("button", "undo", "되돌리기"); b.type = "button"; b.addEventListener("click", () => todoSend(undo, { op: "undo" }, "")); box.append(b); } }
+    show("todo-say", !!text);
+  }
+
+  async function loadTodos() {
+    const head = await db.from("zz_app_window_tail").select("at").eq("name", "todo.book").maybeSingle();
+    if (head.error) return;
+    if (!head.data) { todos = null; drawTodos(); drawBoard(); return; }   // PC 가 아직 옛것이면 옛 목록
+    if (head.data.at !== todosAt || !todos) {
+      const full = await db.from("zz_app_window_tail").select("turns,at").eq("name", "todo.book").maybeSingle();
+      if (full.data && Array.isArray(full.data.turns) && full.data.turns[0]) { todos = full.data.turns[0]; todosAt = full.data.at; }
+    }
+    $("board").replaceChildren(); drawTodos();
+  }
+
+  async function todoSend(row, body, doing) {
+    if (todoBusy.has(row.k)) return;
+    todoBusy.set(row.k, doing || "되돌리는 중"); todoSay(""); drawTodos(true);
+    const sent = await sendCal("cal-todo", { k: row.k, h: row.h || 0, ...body });
+    if (sent.error) { todoBusy.delete(row.k); todoSay(sent.error); drawTodos(true); return; }
+    watchCal({ id: sent.id, title: row.t }, (s) => { if (s) todoSay(s === "off" ? "PC가 켜지면 적혀" : "아직 적는 중이야"); }, async (ok, note) => {
+      todoBusy.delete(row.k); todoForm = "";
+      if (ok) { todoOpen = ""; todosAt = null; }
+      const word = { done: "했다고 적었어", later: note, answer: "답을 적었어", undo: "되돌렸어" }[body.op];
+      todoSay(ok ? "「" + row.t + "」 — " + word : "못 적었어 — " + note, ok && body.op !== "undo" ? row : null);
+      if (tab === "board" && !chat) await loadTodos();
+    });
+  }
+
+  function dueText(r) {
+    if (!r.d) return "";
+    const n = Math.round((utc(r.d) - utc(todayKey())) / 86400000);
+    return n === 0 ? "오늘까지" : n === 1 ? "내일까지" : n > 1 ? shortDay(r.d) + "까지" : -n + "일 지남";
+  }
+
+  function todoCard(r, top) {
+    const card = el("div", "td" + (top ? " top" : "")), busy = todoBusy.get(r.k), open = todoOpen === r.k, due = dueText(r);
+    const t = el("button", "t", r.t); t.type = "button"; t.addEventListener("click", () => { todoOpen = open ? "" : r.k; todoForm = ""; drawTodos(true); });
+    card.append(t);
+    if (top && r.g) card.append(el("div", "gain", "하면 " + r.g));
+    const by = el("div", "by"); if (due) by.append(el(r.h ? "b" : "span", "", due)); if (r.a === "정하기") by.append(el("span", "", "정할 것")); if (r.c || r.b) by.append(el("span", "", r.c || r.b)); if (!open && r.m && !top) by.append(el("span", "", "눌러서 자세히")); card.append(by);
+    if (open && r.m) card.append(el("div", "more-t", r.m));
+    if (todoForm === r.k) {
+      const f = el("textarea"); f.placeholder = "어떻게 할지 적어"; f.maxLength = 500; card.append(f);
+      const acts = el("div", "acts"), no = el("button", "", "그만"), yes = el("button", "go", busy || "답 보내기"); no.type = yes.type = "button"; yes.disabled = no.disabled = !!busy;
+      no.addEventListener("click", () => { todoForm = ""; drawTodos(true); });
+      yes.addEventListener("click", () => { const text = f.value.trim(); if (!text) { f.focus(); return; } todoSend(r, { op: "answer", text }, "보내는 중"); });
+      acts.append(no, yes); card.append(acts); setTimeout(() => f.focus(), 0);
+    } else if (top || open || busy) {
+      const acts = el("div", "acts"), a = el("button", "go", busy || (r.a === "정하기" ? "답하기" : "했어")), b = el("button", "", "나중에"); a.type = b.type = "button"; a.disabled = b.disabled = !!busy;
+      a.addEventListener("click", () => { if (r.a === "정하기") { todoForm = r.k; todoOpen = r.k; drawTodos(true); } else todoSend(r, { op: "done" }, "적는 중"); });
+      b.addEventListener("click", () => todoSend(r, { op: "later" }, "미루는 중"));
+      if (r.a === "정하기") { const c = el("button", "", "끝났어"); c.type = "button"; c.disabled = !!busy; c.addEventListener("click", () => todoSend(r, { op: "done" }, "적는 중")); acts.append(a, c, b); } else acts.append(a, b);
+      card.append(acts);
+    }
+    return card;
+  }
+
+  function drawTodos(force) {
+    const box = $("todos");
+    if (!force && todoForm && box.querySelector("textarea")) return;   // 답을 적는 중이면 다시 안 그린다
+    box.replaceChildren(); if (!todos) return;
+    const sec = (title, side) => { const s = el("div", "sec"); s.append(el("b", "", title)); if (side) s.append(el("span", "", side)); box.append(s); };
+    const fold = (id, title, list, total) => {
+      if (!list.length) return;
+      const open = todoFold.has(id), f = el("button", "foldrow"); f.type = "button"; f.append(el("span", "", title + " " + (total || list.length)), el("span", "", open ? "접기" : "펼치기"));
+      f.addEventListener("click", () => { if (open) todoFold.delete(id); else todoFold.add(id); drawTodos(true); }); box.append(f);
+      if (open) for (const r of list) box.append(todoCard(r));
+    };
+    if (todos.top.length) { sec("먼저 할 것"); for (const r of todos.top) box.append(todoCard(r, true)); }
+    const asks = wins.filter((w) => todoOf(w) && Date.now() - new Date(w.sum_at || 0).getTime() < WIN_TODO_MS);
+    if (asks.length) {
+      sec("창이 네 답을 기다려", "누르면 그 대화로");
+      for (const w of asks) { const c = el("button", "td"); c.type = "button"; c.style.width = "100%"; c.style.textAlign = "left"; c.append(el("div", "t", todoOf(w))); const by = el("div", "by"); by.append(el("span", "", label(w)), el("span", "", ago(w.sum_at))); c.append(by); c.addEventListener("click", () => openChat({ kind: "win", name: w.name })); box.append(c); }
+    }
+    if (todos.week.length) { sec("이번 주"); for (const r of todos.week.slice(0, WEEK_SHOW)) box.append(todoCard(r)); fold("week", "이번 주 더", todos.week.slice(WEEK_SHOW)); }
+    if (!todos.top.length && !asks.length && !todos.week.length) box.append(el("div", "empty", "지금 네가 할 것은 없어."));
+    box.append(el("div", "sec"));
+    fold("later", "다음에 할 것", todos.later, todos.n.later);
+    fold("old", "날짜 지난 것", todos.old, todos.n.old);
   }
 
   async function drawBoard() {
@@ -200,7 +281,7 @@
   function drawSay() { const text = calFails.map((f) => f.text).concat(calMsg).filter(Boolean).join("\n"); $("cal-say").textContent = text; show("cal-say", !!text); }
   function calSay(text) { calMsg = text; drawSay(); }
   function calFail(id, text) { if (!calFails.some((f) => f.id === id)) calFails.push({ id, text }); drawSay(); }
-  function calReset() { resetRead(); adding = false; book = null; bookAt = null; calDrawn = ""; calWait = false; deleting.clear(); calGen++; watching.clear(); calFails = []; calSay(""); picked = todayKey(); month = picked.slice(0, 7); }
+  function calReset() { todos = null; todosAt = null; todoBusy.clear(); todoOpen = todoForm = ""; resetRead(); adding = false; book = null; bookAt = null; calDrawn = ""; calWait = false; deleting.clear(); calGen++; watching.clear(); calFails = []; calSay(""); picked = todayKey(); month = picked.slice(0, 7); }
 
   // 답을 못 본 달력 글은 폰에 적어 둔다 — 앱을 닫았다 열어도 다시 지켜보게
   function waitList() { try { const a = JSON.parse(localStorage.getItem(WAIT_KEY) || "[]"); return Array.isArray(a) ? a.filter((w) => w && w.id && w.title) : []; } catch (e) { return []; } }
