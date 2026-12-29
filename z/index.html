@@ -170,6 +170,17 @@
   .how .btns button { background:#fff; color:var(--blue); box-shadow:inset 0 0 0 1.5px var(--blue); }
   .ev .open { width:100%; border:0; background:none; padding:0; text-align:left; color:inherit; font:inherit; }
   .ev .hint, .td .hint { color:var(--blue); font-weight:700; }
+  .askup { border:1.5px solid var(--blue); background:#fff; border-radius:18px; padding:15px 16px 16px; margin:10px 0 4px; }
+  .askup .top { font-size:12.5px; font-weight:800; color:var(--blue); }
+  .askup h3 { margin:3px 0 0; font-size:18px; font-weight:800; line-height:1.4; letter-spacing:-.02em; word-break:keep-all; overflow-wrap:anywhere; }
+  .askup .to { font-size:13px; color:var(--mute); margin-top:3px; }
+  .askup p { margin:9px 0 0; font-size:15px; line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; }
+  .askup details { margin-top:11px; font-size:13px; color:var(--soft); line-height:1.6; overflow-wrap:anywhere; } .askup summary { padding:4px 0; }
+  .askup .f { color:var(--mute); }
+  .askup .acts { display:flex; gap:8px; margin-top:13px; }
+  .askup .acts button { flex:1; border:0; border-radius:13px; padding:14px 0; font-size:15px; font-weight:800; background:var(--wash); color:var(--ink); }
+  .askup .acts button.go { flex:2.2; background:var(--blue); color:#fff; } .askup .acts button:disabled { opacity:.45; }
+  .askup.done { border-color:var(--line); } .askup.done .top { color:var(--ok); } .askup.bad { border-color:var(--bad); } .askup.bad .top { color:var(--bad); }
   #evpop { position:fixed; inset:0; z-index:5; background:#25242266; display:flex; flex-direction:column; justify-content:flex-end; padding:12px 10px calc(12px + env(safe-area-inset-bottom)); animation:dim .18s ease-out; }
   #evbox { width:100%; max-width:560px; margin:0 auto; background:#fff; border-radius:22px; max-height:86%; display:flex; flex-direction:column; overflow:hidden; animation:rise .22s cubic-bezier(.2,.8,.3,1); transition:transform .18s ease-out; }
   #ev-bar { flex:none; padding:8px 8px 6px 18px; touch-action:none; }
@@ -290,7 +301,7 @@
   </form>
 </main>
 
-<main id="v-wins" class="hide"><div id="mine"></div><div id="folders"></div></main>
+<main id="v-wins" class="hide"><div id="cards"></div><div id="mine"></div><div id="folders"></div></main>
 <main id="v-board" class="hide"><div id="todo-say" class="cal-note say hide"></div><div id="todos"></div><div id="board"></div></main>
 <main id="v-cal" class="hide">
   <div class="cal-top"><h2 id="cal-title"></h2><button type="button" class="nav" id="cal-prev" aria-label="지난달">‹</button><button type="button" class="nav" id="cal-next" aria-label="다음달">›</button><button type="button" id="cal-today">오늘</button></div>
@@ -365,6 +376,6 @@
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=20261228"></script>
-<script src="app.js?v=20261229d"></script>
+<script src="app.js?v=20261230a"></script>
 </body>
 </html>

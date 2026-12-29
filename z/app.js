@@ -46,6 +46,7 @@
     const c = was.chat;
     if (c && ((c.kind === "win" && typeof c.name === "string") || (c.kind === "room" && c.room && c.room.id) || (c.kind === "new" && c.folder))) chat = c;
     if (history.state && history.state.sheet) history.replaceState(null, "");   // 넣기 칸은 새로 고치면 닫힌다
+    if (location.hash === "#card") { tab = "wins"; chat = null; history.replaceState(null, "", location.pathname + location.search); }   // 「올릴까?」 알림을 누르고 들어옴
     if (location.hash.startsWith("#cal")) { tab = "cal"; chat = null; try { aimCal(decodeURIComponent(location.hash.slice(5))); } catch (e) { /* 깨진 주소면 그냥 달력 */ } history.replaceState(null, "", location.pathname + location.search); }   // 알림을 누르고 들어옴 — 다음 새로 고침까지 달력에 붙잡지 않게 지운다
   }
 
@@ -62,7 +63,7 @@
     uid = data.session ? data.session.user.id : null;
     const inChat = !!uid && !!chat, home = !!uid && !chat;
     keepHere();
-    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") { show("calsheet", false); dropPop(); } if (!uid) calReset();
+    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") { show("calsheet", false); dropPop(); } if (!uid) { calReset(); cards = null; cardsAt = null; cardWord = ""; cardBusy = ""; drawCards(); }
     show("v-chat", inChat); show("composer", inChat); show("tabs", home); show("strip", inChat && chat.kind === "win");
     show("back", inChat); show("mark", !inChat); show("out", home); show("pc", home); show("sub", inChat && chat.kind === "win");
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
@@ -104,7 +105,7 @@
 
   // ── 첫 화면: 폴더 → 켜진 창 ──
   function drawHome() {
-    if (tab === "wins") { drawMine(); drawFolders(); } else if (tab === "cal") loadCal(); else loadTodos();
+    if (tab === "wins") { drawMine(); drawFolders(); loadCards(); } else if (tab === "cal") loadCal(); else loadTodos();
   }
 
   // 창 하나 = 무슨 일 · 지금 · 네가 할 것. 정리가 아직 없으면 마지막 말 한 줄을 대신 보여 준다
@@ -167,6 +168,85 @@
     if (bold) return { short: plain(bold[1]).trim(), rest: plain(bold[2]).replace(/^[—·\s]+/, "") };
     const at = clean.indexOf(" — ");
     return at > 5 ? { short: clean.slice(0, at), rest: clean.slice(at + 3) } : { short: clean, rest: "" };
+  }
+
+  // ── 10차: 지문으로 누르는 「올릴까?」 카드. 지문은 화면에 보이는 그 글(c)에 찍히고, 맞는지는 PC(app/cards.py)가 본다 ──
+  let cards = null, cardsAt = null, cardsDrawn = "", cardBusy = "", cardWord = "";
+  const cardHash = {};   // 누르는 순간 바로 지문 창이 뜨게 미리 셈해 둔다
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64u = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const canTouch = () => !!(window.PublicKeyCredential && navigator.credentials && window.crypto && crypto.subtle);
+  async function loadCards() {
+    const head = await db.from("zz_app_window_tail").select("at").eq("name", "card.book").maybeSingle();
+    if (head.error) return;
+    if (!head.data) { cards = null; drawCards(); return; }
+    if (!cards || head.data.at !== cardsAt) {
+      const full = await db.from("zz_app_window_tail").select("turns,at").eq("name", "card.book").maybeSingle(), got = full.data && Array.isArray(full.data.turns) && full.data.turns[0];
+      if (!got || !Array.isArray(got.cards) || !Array.isArray(got.keys)) return;
+      if (window.crypto && crypto.subtle) for (const c of got.cards) if (!cardHash[c.id]) cardHash[c.id] = { c: c.c, h: await crypto.subtle.digest("SHA-256", new TextEncoder().encode(c.c)) };
+      cards = got; cardsAt = full.data.at;
+    }
+    drawCards();
+  }
+
+  function touchWhy(e) { return e && e.name === "NotAllowedError" ? "지문을 안 댔어 — 다시 눌러 줘" : e && e.name === "InvalidStateError" ? "이 폰은 벌써 등록돼 있어" : "이 폰에서는 지문이 안 돼 — 폰 클로드 앱에서 말해 줘"; }
+  async function cardSend(id, body, doing) {
+    cardBusy = id; cardWord = doing; drawCards();
+    const sent = await sendCal("cal-card", body), end = async (word) => { cardWord = word; cardsAt = null; await loadCards(); cardBusy = ""; drawCards(); };   // 새 목록이 온 뒤에 단추를 푼다
+    if (sent.error) { end(sent.error); return; }
+    watchCal({ id: sent.id, title: "카드" }, (s) => { if (s) { cardWord = s === "off" ? "PC가 꺼져 있어" : "아직 하는 중이야"; drawCards(); } }, (ok, note) => end(ok ? (body.op === "go" ? "" : note) : "안 됐어 — " + note));   // 올라간 것은 카드에 뜬다
+  }
+  async function cardTouch(card) {
+    if (cardBusy) return;
+    if (pcOld) { cardWord = "PC가 꺼져 있어 — 켜지면 눌러 줘"; drawCards(); return; }
+    const ready = cardHash[card.id];
+    if (!ready || ready.c !== card.c) { cardWord = "카드를 다시 읽을게 — 한 번 더 눌러 줘"; delete cardHash[card.id]; cards = null; loadCards(); return; }
+    cardBusy = card.id; cardWord = "지문을 대 줘"; drawCards();
+    try {
+      const got = await navigator.credentials.get({ publicKey: { challenge: ready.h, rpId: location.hostname, allowCredentials: cards.keys.map((k) => ({ type: "public-key", id: unb64u(k) })), userVerification: "required", timeout: 60000 } }), r = got.response;
+      await cardSend(card.id, { op: "go", id: card.id, cred: b64u(got.rawId), cd: b64u(r.clientDataJSON), ad: b64u(r.authenticatorData), sig: b64u(r.signature) }, "올리는 중 — 1분쯤 걸려");
+    } catch (e) { cardBusy = ""; cardWord = touchWhy(e); drawCards(); }
+  }
+  async function phoneEnroll() {
+    if (cardBusy) return;
+    cardBusy = "key"; cardWord = "지문을 대 줘"; drawCards();
+    try {
+      const made = await navigator.credentials.create({ publicKey: { rp: { id: location.hostname, name: "찐컷" }, user: { id: new TextEncoder().encode(uid), name: "zzincut", displayName: "찐컷 앱" }, challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{ type: "public-key", alg: -7 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }, timeout: 60000 } }), r = made.response;
+      await cardSend("key", { op: "key", cred: b64u(made.rawId), spki: b64u(r.getPublicKey()), cd: b64u(r.clientDataJSON), ad: b64u(r.getAuthenticatorData()) }, "등록하는 중");
+    } catch (e) { cardBusy = ""; cardWord = touchWhy(e); drawCards(); }
+  }
+
+  function drawCards() {
+    const now = Date.now(), live = ((cards && cards.cards) || []).map((c) => { try { return { ...c, v: JSON.parse(c.c) }; } catch (e) { return null; } }).filter((c) => c && (c.s !== "기다림" || new Date(c.v.until).getTime() > now));
+    const opening = !!(cards && !cards.keys.length && cards.open && new Date(cards.open).getTime() > now);   // PC에서 등록을 열어 둔 동안만
+    const box = $("cards"), sig = JSON.stringify([live.map((c) => [c.id, c.s, c.m]), cards && cards.keys.length, opening, cardBusy, cardWord]);
+    if (sig === cardsDrawn) return;
+    cardsDrawn = sig; const opened = [...box.querySelectorAll("details[open]")].map((d) => d.dataset.id); box.replaceChildren();
+    if (cardWord) box.append(el("div", "cal-note say", cardWord));
+    if (opening) {
+      const e = el("div", "askup"), b = el("button", "go", cardBusy === "key" ? "하는 중" : canTouch() ? "지문 등록하기" : "이 폰은 지문이 안 돼"), a = el("div", "acts"); b.type = "button"; b.disabled = !!cardBusy || !canTouch(); b.addEventListener("click", phoneEnroll);
+      a.append(b); e.append(el("div", "top", "처음 한 번만"), el("h3", "", "이 폰의 지문을 등록해 줘"), el("p", "", "앞으로 「올릴까?」 카드를 지문으로 눌러. 폰 비밀번호로 풀어도 돼."), a); box.append(e);
+    }
+    for (const c of live) {
+      const v = c.v, wait = c.s === "기다림", card = el("div", "askup" + (wait ? "" : c.s === "올라감" ? " done" : c.s === "못 올림" ? " bad" : ""));
+      card.append(el("div", "top", wait ? "올릴까?" : c.s === "올라감" ? "올라갔어" : c.s === "못 올림" ? "못 올렸어" : c.s), el("h3", "", v.what), el("div", "to", v.name + " · " + v.where));
+      if (!wait && c.m) card.append(el("p", "", c.m));
+      if (wait || c.s === "올리는 중") {
+        for (const x of v.lines || []) card.append(el("p", "", x));
+        const d = el("details"); d.dataset.id = c.id; d.open = opened.includes(c.id);
+        d.append(el("summary", "", "바뀌는 파일 " + (v.files || []).length + "개 · 들어가는 일 " + (v.works || []).length + "개"));
+        for (const x of v.works || []) d.append(el("div", "w", "· " + x));
+        for (const x of v.files || []) d.append(el("div", "f", x));        card.append(d);
+      }
+      if (wait) {
+        const acts = el("div", "acts"), no = el("button", "", "안 올려"), has = cards.keys.length > 0, yes = el("button", "go", cardBusy === c.id ? "하는 중" : !canTouch() ? "이 폰은 지문이 안 돼" : has ? "지문으로 올리기" : "지문 등록부터");
+        no.type = yes.type = "button"; no.disabled = !!cardBusy; yes.disabled = !!cardBusy || !canTouch() || !has;
+        if (!has && !opening) card.append(el("p", "", "아직 지문을 등록 안 했어. PC 창에 「지문 등록」이라고 말하면 여기서 등록할 수 있어."));
+        yes.addEventListener("click", () => cardTouch(c)); no.addEventListener("click", () => { if (!cardBusy) cardSend(c.id, { op: "no", id: c.id }, "적는 중"); });
+        acts.append(yes, no); card.append(acts);
+      }
+      box.append(card);
+    }
   }
 
   // ── 정할 것 (7차): 네가 할 것을 한 칸으로 — 먼저 할 것 · 창이 기다리는 것 · 이번 주, 나머지는 접어 둔다 ──
@@ -1063,7 +1143,7 @@
     bar.addEventListener("touchend", end); bar.addEventListener("touchcancel", end);
   }
   backHere();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { const d = e.data; if (!uid || !(d === "cal" || (d && d.cal))) return; chat = null; tab = "cal"; if (d.cal) aimCal(d.g); calDrawn = ""; route(); });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { const d = e.data; if (!uid || !(d === "cal" || (d && d.cal))) return; chat = null; if (d.g === "card") { tab = "wins"; cardsAt = null; route(); return; } tab = "cal"; if (d.cal) aimCal(d.g); calDrawn = ""; route(); });
   $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
   $("cf-close").addEventListener("click", closeSheet);
   $("calsheet").addEventListener("click", (e) => { if (e.target === $("calsheet")) closeSheet(); });
