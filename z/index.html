@@ -170,8 +170,26 @@
   .how .btns button { background:#fff; color:var(--blue); box-shadow:inset 0 0 0 1.5px var(--blue); }
   .ev .open { width:100%; border:0; background:none; padding:0; text-align:left; color:inherit; font:inherit; }
   .ev .hint, .td .hint { color:var(--blue); font-weight:700; }
-  .ev.wide { flex-wrap:wrap; }
-  .ev.wide .how { flex-basis:100%; }
+  #evpop { position:fixed; inset:0; z-index:5; background:#25242266; display:flex; flex-direction:column; justify-content:flex-end; padding:12px 10px calc(12px + env(safe-area-inset-bottom)); animation:dim .18s ease-out; }
+  #evbox { width:100%; max-width:560px; margin:0 auto; background:#fff; border-radius:22px; max-height:86%; display:flex; flex-direction:column; overflow:hidden; animation:rise .22s cubic-bezier(.2,.8,.3,1); transition:transform .18s ease-out; }
+  #ev-bar { flex:none; padding:8px 8px 6px 18px; touch-action:none; }
+  #ev-bar::before { content:""; display:block; width:38px; height:4px; border-radius:2px; background:var(--line); margin:0 auto 4px; }
+  #ev-bar .r { display:flex; align-items:center; gap:4px; }
+  #ev-head { flex:1; min-width:0; font-size:14px; font-weight:800; color:var(--soft); }
+  #ev-bar button { border:0; background:none; min-width:44px; height:44px; font-size:22px; line-height:1; color:var(--soft); flex:none; }
+  #ev-back { margin-left:-14px; }
+  #ev-main { overflow-y:auto; overscroll-behavior:contain; padding:0 18px 16px; }
+  #ev-main h3 { margin:0; font-size:19px; font-weight:800; line-height:1.4; letter-spacing:-.02em; word-break:keep-all; overflow-wrap:anywhere; }
+  #ev-main .meta { font-size:13px; color:var(--soft); margin-top:8px; display:flex; flex-wrap:wrap; gap:4px 9px; align-items:center; overflow-wrap:anywhere; }
+  #ev-main .meta .tag { height:18px; line-height:18px; font-size:11.5px; letter-spacing:0; padding:0 7px; border-radius:6px; }
+  #ev-main .how { margin-top:16px; font-size:16px; }
+  #ev-main .ev { width:100%; margin:0 0 8px; }
+  #ev-main .drop { border:0; background:none; color:var(--mute); font-size:13.5px; padding:14px 0 4px; }
+  #ev-foot { flex:none; margin:0; padding:0 18px; } #ev-foot .btns { margin:4px 0 16px; } #ev-foot .btns > * { padding:13px 0; }
+  #ev-add { flex:none; margin:0 18px 16px; border:0; border-radius:13px; background:var(--wash); color:var(--ink); font-size:14.5px; font-weight:800; padding:13px 0; }
+  @keyframes rise { from { transform:translateY(46px); opacity:.4; } }
+  @keyframes dim { from { background:#25242200; } }
+  @media (prefers-reduced-motion: reduce) { #evpop, #evbox { animation:none; transition:none; } }
   /* 7차: 정할 것 — 네가 할 것을 한 칸으로 */
   .td { border:1px solid var(--line); border-radius:14px; background:#fff; padding:13px 14px; margin-bottom:8px; }
   .td.top { border-color:var(--blue); background:var(--tint); }
@@ -310,6 +328,14 @@
   <button data-tab="board"><svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 7"/><rect x="3" y="3" width="18" height="18" rx="5"/></svg>정할 것</button>
 </nav>
 
+<div id="evpop" class="hide" role="dialog" aria-modal="true" aria-labelledby="ev-head">
+  <div id="evbox">
+    <div id="ev-bar"><div class="r"><button type="button" id="ev-back" class="hide" aria-label="이날 일정 모두">‹</button><b id="ev-head"></b><button type="button" id="ev-x" aria-label="닫기">✕</button></div></div>
+    <div id="ev-main"></div>
+    <div id="ev-foot" class="how"></div>
+    <button type="button" id="ev-add">＋ 이날 일정 넣기</button>
+  </div>
+</div>
 <div id="calsheet" class="hide">
   <form id="calform" novalidate>
     <h3>일정 넣기</h3>
@@ -339,6 +365,6 @@
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=20261228"></script>
-<script src="app.js?v=20261229b"></script>
+<script src="app.js?v=20261229d"></script>
 </body>
 </html>

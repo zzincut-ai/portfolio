@@ -53,7 +53,7 @@
   function aimCal(tag) {
     const [id, day] = String(tag || "").split("|");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "")) return;
-    picked = day; month = day.slice(0, 7); openEv = id; aimed = true;
+    picked = day; month = day.slice(0, 7); aimed = id || "-";
   }
 
   // ── 화면 고르기 ──
@@ -62,7 +62,7 @@
     uid = data.session ? data.session.user.id : null;
     const inChat = !!uid && !!chat, home = !!uid && !chat;
     keepHere();
-    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") show("calsheet", false); if (!uid) calReset();
+    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") { show("calsheet", false); dropPop(); } if (!uid) calReset();
     show("v-chat", inChat); show("composer", inChat); show("tabs", home); show("strip", inChat && chat.kind === "win");
     show("back", inChat); show("mark", !inChat); show("out", home); show("pc", home); show("sub", inChat && chat.kind === "win");
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
@@ -353,7 +353,36 @@
     return box;
   }
 
-  let openEv = "", aimed = false;   // aimed = 알림을 누르고 와서 그 일정으로 한 번 내려간다
+  // ── 9차: 누르면 화면을 내리지 않고 그 자리에 창이 뜬다 (준범 12/29 23:34) ──
+  let pop = null, aimed = "";   // pop = { day, id } — id 가 없으면 그날 일정 목록 · aimed = 알림을 누르고 와서 한 번 열 일정
+  const dayName = (d) => shortDay(d) + (d === todayKey() ? " · 오늘" : "");
+  function dropPop() { pop = null; show("evpop", false); }
+  function openPop(day, id) {
+    const was = !!pop; pop = { day, id: id || "" };
+    if (!was) { $("evbox").style.transform = ""; if (!(history.state && history.state.sheet)) history.pushState({ sheet: 1 }, ""); }
+    drawPop(true); show("evpop", true); if (!was) $("ev-x").focus({ preventScroll: true });
+  }
+  function closePop() { if (!pop) return; dropPop(); if (history.state && history.state.sheet) history.back(); }
+  function drawPop(fresh) {
+    if (!pop || !book) return;
+    const list = byDay()[pop.day] || [], ev = list.find((e) => e.id === pop.id), main = $("ev-main"), at = fresh ? 0 : main.scrollTop;
+    if (!list.length) { closePop(); return; }   // 보던 일정이 지워졌다
+    if (pop.id && !ev) pop.id = "";
+    $("ev-head").textContent = dayName(pop.day) + (ev ? "" : " · " + list.length + "개");
+    show("ev-back", !!ev && list.length > 1); show("ev-add", !ev && pop.day >= todayKey());
+    main.replaceChildren(); $("ev-foot").replaceChildren();
+    if (ev) {
+      const meta = el("div", "meta"); meta.append(el("span", "tag k-" + ev.k, ev.k), el("span", "", ev.s ? ev.s + (ev.e ? "~" + ev.e : "") : "종일"));
+      if (ev.n > 1) meta.append(el("span", "", shortDay(ev.d) + "부터 " + ev.n + "일"));
+      if (ev.p) meta.append(el("span", "", ev.p));
+      if (ev.k !== "쉬는날" && alarmText(ev)) meta.append(el("span", "", alarmText(ev)));
+      main.append(el("h3", "", ev.t), meta); if (ev.x) main.append(howBox(ev.x, ev.t));
+      const btns = main.querySelector(".btns"); if (btns) $("ev-foot").append(btns);   // 복사 · 전화는 글이 길어도 늘 보이게 밑에 붙인다
+      if (ev.a) { const x = el("button", "drop", deleting.has(ev.id) ? "지우는 중" : "이 일정 지우기"); x.type = "button"; x.disabled = deleting.has(ev.id); x.addEventListener("click", () => { removeEvent(ev); if (deleting.has(ev.id)) closePop(); }); main.append(x); }
+    } else for (const e of list) main.append(evCard(e, e.s || "종일", () => openPop(pop.day, e.id)));
+    main.scrollTop = at;
+  }
+
   function evCard(ev, when, jump) {
     const row = el(jump ? "button" : "div", "ev"); if (jump) row.type = "button";
     const body = el("div", "body"), meta = el("div", "meta");
@@ -362,10 +391,9 @@
     if (ev.n > 1) meta.append(el("span", "", shortDay(ev.d) + "부터 " + ev.n + "일"));
     if (ev.p) meta.append(el("span", "", ev.p));
     if (!jump && ev.k !== "쉬는날" && alarmText(ev)) meta.append(el("span", "", alarmText(ev)));
-    const open = !jump && ev.x && openEv === ev.id;
-    if (ev.x) meta.append(el("span", "hint", open ? "접기" : (jump ? "" : "눌러서 ") + (ev.x.h ? "하는 법 보기" : "자세히")));
-    if (!jump && ev.x) { const b = el("button", "open"); b.type = "button"; b.setAttribute("aria-expanded", String(open)); b.append(el("div", "name", ev.t), meta); b.addEventListener("click", () => { openEv = open ? "" : ev.id; drawCal(true); }); body.append(b); }
-    else body.append(el("div", "name", ev.t), meta);
+    if (ev.x) meta.append(el("span", "hint", ev.x.h ? "하는 법 보기" : "자세히"));
+    if (jump) body.append(el("div", "name", ev.t), meta);
+    else { const b = el("button", "open"); b.type = "button"; b.append(el("div", "name", ev.t), meta); b.addEventListener("click", () => openPop(picked, ev.id)); body.append(b); }
     row.append(el("div", "when", when), body);
     if (jump) row.addEventListener("click", jump);
     else if (ev.a) {
@@ -373,7 +401,6 @@
       x.addEventListener("click", () => removeEvent(ev));
       row.append(x);
     }
-    if (open) { row.classList.add("wide"); row.append(howBox(ev.x, ev.t)); }
     return row;
   }
 
@@ -395,7 +422,7 @@
       for (const ev of list.slice(0, 2)) c.append(el("span", "tag k-" + ev.k, ev.t.replace(/^\[[^\]]{1,8}\]\s*/, "").slice(0, 6)));   // 칸이 좁아 [지원금] 같은 머리말은 뺀다
       if (list.length > 2) c.append(el("span", "plus", "+" + (list.length - 2)));
       c.setAttribute("aria-label", shortDay(key) + " 일정 " + list.length + "개");
-      c.addEventListener("click", () => { picked = key; month = key.slice(0, 7); drawCal(); });
+      c.addEventListener("click", () => { picked = key; month = key.slice(0, 7); drawCal(); if (list.length) openPop(key, list.length === 1 ? list[0].id : ""); });
       grid.append(c);
     }
     const out = month < addDays(today, -40).slice(0, 7) || month > addDays(today, 370).slice(0, 7);
@@ -409,10 +436,11 @@
     const next = (book || []).filter((e) => addDays(e.d, (e.n || 1) - 1) >= today).sort((a, b) => (a.d + a.s).localeCompare(b.d + b.s)).slice(0, 7);
     for (const ev of next) {
       const at = ev.d < today ? today : ev.d;
-      soon.append(evCard(ev, shortDay(at) + (ev.s ? " " + ev.s : ""), () => { picked = at; month = at.slice(0, 7); openEv = ev.x ? ev.id : ""; drawCal(true); if (openEv) $("cal-day").scrollIntoView({ block: "start" }); else $("v-cal").scrollTop = 0; }));
+      soon.append(evCard(ev, shortDay(at) + (ev.s ? " " + ev.s : ""), () => { picked = at; month = at.slice(0, 7); drawCal(); openPop(at, ev.id); }));
     }
     if (book && !next.length) soon.append(el("div", "empty", "다가오는 일정이 없어."));
-    if (aimed && book) { aimed = false; $("cal-day").scrollIntoView({ block: "start" }); }
+    if (aimed && book) { const id = aimed; aimed = ""; if ((map[picked] || []).length) openPop(picked, id); }
+    else drawPop();
   }
 
   function moveMonth(step) {
@@ -664,7 +692,7 @@
       $("cf-date").min = today; $("cf-date").max = addDays(today, 365); $("cf-date").value = picked < today ? today : picked;
     }
     drawRemind();
-    $("cf-go").disabled = calWait || adding; show("calsheet", true); history.pushState({ sheet: 1 }, "");
+    $("cf-go").disabled = calWait || adding; dropPop(); show("calsheet", true); if (!(history.state && history.state.sheet)) history.pushState({ sheet: 1 }, "");
   }
   function closeSheet() { if ($("calsheet").classList.contains("hide")) return; resetRead(); show("calsheet", false); if (history.state && history.state.sheet) history.back(); }
 
@@ -787,7 +815,7 @@
   function items() {
     const out = [];
     if (chat.kind === "new") {
-      for (const m of msgs) out.push(m.role === "me" ? { key: "m" + m.id + m.status, ms: m.id, cls: "me phone", text: m.body, photo: m.kind === "photo" ? m.file_path : null } : { key: "m" + m.id, ms: m.id, cls: "cl", text: plain(m.body) });
+      for (const m of msgs) out.push(m.role === "me" ? { key: "m" + m.id + m.status, ms: m.id, cls: "me phone", text: m.body, photo: m.kind === "photo" ? m.file_path : null } : { key: "m" + m.id, ms: m.id, cls: "cl", text: plain(m.body), photo: m.file_path || null });
       return out;
     }
     if (chat.kind === "win") {
@@ -797,7 +825,7 @@
         if (m.role === "me") {
           const mark = { "새것": "보내는 중", "처리중": "PC가 넘기는 중", "끝": "받음", "못함": "⚠ " + (m.note || "못 넘김") }[m.status] || "";
           out.push({ key: "m" + m.id + m.status, ms, cls: "me phone", text: m.body, photo: m.kind === "photo" ? m.file_path : null, tag: ["폰에서 보냄", fmt(ms), mark].filter(Boolean).join(" · "), right: true });
-        } else out.push({ key: "m" + m.id, ms, cls: "cl", text: plain(m.body), tag: "폰으로 답 · " + fmt(ms) });
+        } else out.push({ key: "m" + m.id, ms, cls: "cl", text: plain(m.body), photo: m.file_path || null, tag: "폰으로 답 · " + fmt(ms) });
       }
     } else {
       const kids = (id) => msgs.filter((r) => r.parent === id);
@@ -807,7 +835,7 @@
           const mark = { "새것": "보냄", "처리중": "PC가 보는 중", "끝": "✓ " + (m.note || ""), "못함": "⚠ " + (m.note || "") }[m.status] || "";
           out.push({ key: "m" + m.id + m.status, ms, cls: "me", text: (m.kind === "photo" && !m.file_path ? "[사진] " : "") + m.body, photo: m.kind === "photo" ? m.file_path : null, tag: [fmt(ms), m.private ? "사적" : "", mark.trim()].filter(Boolean).join(" · "), right: true });
         } else {
-          out.push({ key: "m" + m.id, ms, cls: "cl", text: plain(m.body), tag: fmt(ms), id: m.id, parent: m.parent });
+          out.push({ key: "m" + m.id, ms, cls: "cl", text: plain(m.body), photo: m.file_path || null, tag: fmt(ms), id: m.id, parent: m.parent });
         }
       };
       for (const m of msgs.filter((r) => !r.parent)) { push(m); kids(m.id).forEach(push); }
@@ -817,8 +845,9 @@
   }
 
   const photoUrl = new Map();
-  async function addPhoto(node, path) {
+  async function addPhoto(node, path, stay) {
     const img = el("img", "photo"); img.alt = "사진"; node.prepend(img);
+    if (stay) img.addEventListener("load", () => { const v = $("v-chat"); v.scrollTop = v.scrollHeight; });   // 사진은 늦게 떠서 대화 끝을 밀어 올린다
     if (!photoUrl.has(path)) { const { data } = await db.storage.from(BUCKET).createSignedUrl(path, 3600); if (data && data.signedUrl) photoUrl.set(path, data.signedUrl); }
     if (photoUrl.has(path)) { img.src = photoUrl.get(path); img.addEventListener("click", () => window.open(photoUrl.get(path), "_blank")); }
     else img.replaceWith(document.createTextNode("[사진 — 못 불러옴] "));
@@ -836,7 +865,7 @@
     for (const i of list) {
       const long = i.cls === "cl" && i.text.length > LONG && !opened.has(i.key);
       const node = el("div", i.cls + (long ? " cut" : ""), i.text);
-      if (i.photo) for (const path of i.photo.split("\n").reverse()) addPhoto(node, path);
+      if (i.photo) for (const path of i.photo.split("\n").reverse()) addPhoto(node, path, first || atEnd);
       box.append(node);
       if (i.cls === "cl" && i.text.length > LONG) {
         const b = el("button", "more", long ? "더 보기" : "접기"); b.type = "button";
@@ -1018,11 +1047,21 @@
   $("back").addEventListener("click", () => { if (history.state && history.state.chat) history.back(); else { chat = null; route(); } });
   window.addEventListener("popstate", () => { if (chat) { chat = null; route(); } });   // 폰 뒤로 가기·화면 ‹ 둘 다 여기로
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; route(); }));
-  window.addEventListener("popstate", () => { resetRead(); show("calsheet", false); });   // 폰 뒤로 가기 = 넣기 칸 닫기
+  window.addEventListener("popstate", () => { resetRead(); show("calsheet", false); dropPop(); });   // 폰 뒤로 가기 = 넣기 칸 · 일정 창 닫기
   $("cal-prev").addEventListener("click", () => moveMonth(-1));
   $("cal-next").addEventListener("click", () => moveMonth(1));
   $("cal-today").addEventListener("click", () => { picked = todayKey(); month = picked.slice(0, 7); drawCal(); });
   $("cal-add").addEventListener("click", openSheet);
+  $("ev-x").addEventListener("click", closePop); $("ev-back").addEventListener("click", () => { if (pop) openPop(pop.day, ""); }); $("ev-add").addEventListener("click", openSheet);
+  $("evpop").addEventListener("click", (e) => { if (e.target === $("evpop")) closePop(); });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
+  {   // 위쪽 손잡이를 잡고 아래로 쓸면 닫힌다
+    let from = null, by = 0; const box = $("evbox"), bar = $("ev-bar");
+    bar.addEventListener("touchstart", (e) => { from = e.touches[0].clientY; by = 0; box.style.transition = "none"; }, { passive: true });
+    bar.addEventListener("touchmove", (e) => { if (from === null) return; by = Math.max(0, e.touches[0].clientY - from); box.style.transform = "translateY(" + by + "px)"; }, { passive: true });
+    const end = () => { if (from === null) return; from = null; box.style.transition = ""; if (by > 80) closePop(); else box.style.transform = ""; };
+    bar.addEventListener("touchend", end); bar.addEventListener("touchcancel", end);
+  }
   backHere();
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { const d = e.data; if (!uid || !(d === "cal" || (d && d.cal))) return; chat = null; tab = "cal"; if (d.cal) aimCal(d.g); calDrawn = ""; route(); });
   $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
