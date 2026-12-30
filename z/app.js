@@ -66,7 +66,7 @@
     keepHere();
     show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-grant", home && tab === "grant"); show("v-mail", home && tab === "mail"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") { show("calsheet", false); dropPop(); } if (!uid) { calReset(); cards = null; cardsAt = null; cardWord = ""; cardBusy = ""; drawCards(); }
     show("v-chat", inChat); show("composer", inChat); show("tabs", home); show("strip", inChat && chat.kind === "win");
-    show("back", inChat); show("mark", !inChat); show("out", home); show("pc", home); show("sub", inChat && chat.kind === "win");
+    show("back", inChat); show("mark", !inChat); show("out", home); show("pc", home); show("sub", inChat && chat.kind === "win"); if (!inChat) show("off", false);
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
     clearInterval(timer);
     if (!uid) { $("title").textContent = "찐컷"; show("beat", false); return; }
@@ -184,7 +184,7 @@
 
   // ── 10차: 지문으로 누르는 「올릴까?」 카드. 지문은 화면에 보이는 그 글(c)에 찍히고, 맞는지는 PC(app/cards.py)가 본다 ──
   let cards = null, cardsAt = null, cardsDrawn = "", cardBusy = "", cardWord = "";
-  let cardOff = []; try { cardOff = [].concat(JSON.parse(localStorage.getItem("zz_card_off") || "[]")); } catch (e) { /* 깨졌으면 다 보인다 */ }   // 다 끝난 카드 가운데 이 폰에서 치운 것
+  const CARD_REST = 600000;   // 올라간 카드는 10분 뒤 저절로 사라진다(준범 12/30 「위에 치우기 굳이 있어야 하는지」). 못 올린 것은 남는다
   const cardHash = {};   // 누르는 순간 바로 지문 창이 뜨게 미리 셈해 둔다
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const unb64u = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -230,7 +230,7 @@
   }
 
   function drawCards() {
-    const now = Date.now(), live = ((cards && cards.cards) || []).map((c) => { try { return { ...c, v: JSON.parse(c.c) }; } catch (e) { return null; } }).filter((c) => c && !cardOff.includes(c.id) && (c.s !== "기다림" || new Date(c.v.until).getTime() > now));
+    const now = Date.now(), live = ((cards && cards.cards) || []).map((c) => { try { return { ...c, v: JSON.parse(c.c) }; } catch (e) { return null; } }).filter((c) => c && !(c.s === "올라감" && now - new Date(c.at).getTime() > CARD_REST) && (c.s !== "기다림" || new Date(c.v.until).getTime() > now));
     const opening = !!(cards && !cards.keys.length && cards.open && new Date(cards.open).getTime() > now);   // PC에서 등록을 열어 둔 동안만
     const box = $("cards"), sig = JSON.stringify([live.map((c) => [c.id, c.s, c.m]), cards && cards.keys.length, opening, cardBusy, cardWord]);
     if (sig === cardsDrawn) return;
@@ -244,7 +244,6 @@
       const v = c.v, wait = c.s === "기다림", card = el("div", "askup" + (wait ? "" : c.s === "올라감" ? " done" : c.s === "못 올림" ? " bad" : ""));
       card.append(el("div", "top", wait ? "올릴까?" : c.s === "올라감" ? "올라갔어" : c.s === "못 올림" ? "못 올렸어" : c.s), el("h3", "", v.what), el("div", "to", v.name + " · " + v.where));
       if (!wait && c.m) card.append(el("p", "", c.m));
-      if (c.s === "올라감" || c.s === "못 올림") { const x = el("button", "off", "치우기"); x.type = "button"; x.addEventListener("click", () => { cardOff = cardOff.concat(c.id).slice(-20); try { localStorage.setItem("zz_card_off", JSON.stringify(cardOff)); } catch (e) { /* 못 적으면 다음에 다시 보일 뿐 */ } drawCards(); }); card.append(x); }
       if (wait || c.s === "올리는 중") {
         for (const x of v.lines || []) card.append(el("p", "", x));
         const d = el("details"); d.dataset.id = c.id; d.open = opened.includes(c.id);
@@ -1049,7 +1048,7 @@
   }
 
   function head() {
-    drawPick(); show("off", chat.kind === "win" && !!(winOf(chat.name) || {}).phone && !(winOf(chat.name) || {}).asleep);
+    drawPick(); show("off", chat.kind === "win" && !!winOf(chat.name) && !winOf(chat.name).asleep);
     if (chat.kind === "new") { show("brief", false); show("working", !!chat.sent); $("title").textContent = "새로 켜기"; $("sub").replaceChildren(); if (!picks.length) $("text").placeholder = "시킬 일을 적어"; show("privbox", false); $("private").checked = false; return; }
     if (chat.kind === "room") { show("brief", false); show("working", false); $("title").textContent = chat.room.title; $("text").placeholder = "지시나 물음을 적어"; show("privbox", true); return; }
     const w = winOf(chat.name);
@@ -1377,7 +1376,13 @@
   $("send").addEventListener("click", () => send("text"));
   $("mic").addEventListener("click", mic);
   $("plus").addEventListener("click", () => $("opts").classList.toggle("hide"));
-  $("off").addEventListener("click", async () => { if (!confirm("이 클로드를 끌까? 대화는 남아서 나중에 이어 갈 수 있어")) return; show("opts", false); await post("text", "끄기"); });
+  $("off").addEventListener("click", async () => {   // 오르카처럼 한 번 더 묻는다. PC도 끄기 바로 앞에서 다시 본다
+    const w = chat && chat.kind === "win" && winOf(chat.name); if (!w) return;
+    if (pcOld) { $("state").textContent = "PC가 꺼져 있어서 못 꺼"; return; }
+    const why = w.busy ? "지금 일하는 중이야. 끄면 하던 일이 중간에 멈춰." : w.back ? "뒤에서 도는 일이 있어. 끄면 그 일도 같이 멈춰." : "대화는 남아서 나중에 이어 갈 수 있어.";
+    if (!confirm("「" + label(w) + "」\n진짜 꺼도 돼?\n\n" + why)) return;
+    await post("text", w.busy || w.back ? "⏻ 그래도 끄기" : "⏻ 끄기");
+  });
   $("photo").addEventListener("click", () => $("file").click());
   $("file").addEventListener("change", (e) => { addPicks([...e.target.files]); e.target.value = ""; });
   $("text").addEventListener("input", grow);
