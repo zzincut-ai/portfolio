@@ -387,6 +387,8 @@
       const open = mailOpen.has(m.k), l = el("div", "letter" + (open ? "" : " cut"), m.r), b = el("button", "all", open ? "접기" : "답장 글 다 보기"); b.type = "button"; b.addEventListener("click", () => { if (open) mailOpen.delete(m.k); else mailOpen.add(m.k); drawMails(); });
       part(m.s ? "보낼 글" : "써 둔 답장 글"); c.append(l, b);
     }
+    if ((m.a || []).length) { part("붙어 온 파일"); for (const f of m.a) { const b = el("div", "file"); b.append(el("span", "", f.n + (f.why ? " — " + f.why : "")), el("b", f.k === "위험" ? "red" : "", f.k === "읽음" ? "✓ 읽었어" : f.k === "그림" ? "그림" : f.k)); c.append(b); } }
+    for (const u of m.u || []) c.append(el("p", "warn", "수상한 주소: " + u));
     for (const f of m.f || []) { const b = el("div", "file"); b.append(el("span", "", f.n), el("b", "", f.s)); c.append(b); }
     const acts = el("div", "acts");
     if (m.r) { const b = el("button", "go", "답장 글 복사"); b.type = "button"; b.addEventListener("click", () => copyText(m.r, b)); acts.append(b); }
