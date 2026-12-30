@@ -404,10 +404,17 @@
       for (const m of L(k)) box.append(mailCard(m, k));
     }
     if (!L("ready").length && !L("ask").length) box.append(el("div", "empty", "지금 네가 대응할 메일은 없어."));
-    for (const [k, title] of [["wait", "답을 기다리는 것"], ["know", "알아 두거나 챙길 것"], ["done", "끝난 것"]]) {
+    for (const [k, title] of [["wait", "우리는 했고, 답을 기다려"], ["done", "보냈거나 끝난 것"], ["know", "알아 두거나 챙길 것"]]) {
       if (!L(k).length) continue;
-      const open = mailFold.has(k), f = el("button", "foldrow"); f.type = "button"; f.append(el("span", "", title + " " + L(k).length), el("span", "", open ? "접기" : "펼치기")); f.addEventListener("click", () => { if (open) mailFold.delete(k); else mailFold.add(k); drawMails(); }); box.append(f);
-      if (open) for (const m of L(k)) { const c = el("div", "td"), by = el("div", "by"); c.append(el("div", "t", m.ask)); by.append(el("span", "", m.who), el("span", "", m.w)); if (m.d) by.append(el("span", "", shortDay(m.d) + "까지")); c.append(by); if (m.t && k !== "done") c.append(el("div", "more-t", m.t)); if (m.p) c.append(el("div", "more-t", (k === "done" ? "끝난 근거: " : "우리 기록: ") + m.p)); if (k === "done" && m.o) { const a = el("div", "acts"), b = el("button", "", mailBusy.get(m.k) || "아직 안 끝났어"); b.type = "button"; b.disabled = mailBusy.has(m.k); b.addEventListener("click", () => mailSend(m, "open")); a.append(b); c.append(a); } box.append(c); }
+      const open = k === "know" ? mailFold.has(k) : !mailFold.has(k), f = el("button", "foldrow"); f.type = "button"; f.append(el("span", "", title + " " + L(k).length), el("span", "", open ? "접기" : "펼치기")); f.addEventListener("click", () => { if (mailFold.has(k)) mailFold.delete(k); else mailFold.add(k); drawMails(); }); box.append(f);
+      if (!open) continue;
+      for (const m of L(k)) {   // 한 일은 「우리가 한 것」 이 제목이다 — 처음 부탁을 크게 적으면 아직 안 한 것처럼 보인다(준범 12/30 17:51)
+        const c = el("div", "td mdone"), by = el("div", "by"), did = k !== "know";
+        if (did) { const h = el("div", "st"); h.append(el("b", "", k === "done" ? "✓ 끝" : "✓ 보냈어"), el("span", "", m.who)); c.append(h, el("div", "t", m.p || m.ask)); if (m.p) c.append(el("div", "more-t", "부탁받은 것: " + m.ask)); if (k === "wait" && m.t) c.append(el("div", "more-t", "다음: " + m.t)); }
+        else { c.append(el("div", "t", m.ask)); by.append(el("span", "", m.who), el("span", "", m.w)); if (m.d) by.append(el("span", "", shortDay(m.d) + "까지")); c.append(by); if (m.t) c.append(el("div", "more-t", m.t)); }
+        if (k === "done" && m.o) { const a = el("div", "acts"), b = el("button", "", mailBusy.get(m.k) || "아직 안 끝났어"); b.type = "button"; b.disabled = mailBusy.has(m.k); b.addEventListener("click", () => mailSend(m, "open")); a.append(b); c.append(a); }
+        box.append(c);
+      }
     }
   }
 
