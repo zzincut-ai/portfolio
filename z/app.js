@@ -133,7 +133,7 @@
   }
 
   // 11차 첫 화면: 폴더마다 무슨 일을 하고 있나 → 거기에 무엇을 시킬까 (준범 12/30 「폴더별로 하고 있는 일들이 보이는 게 편했어」)
-  const areaOf = (w) => w.area || w.folder;   // 본사에서 켰어도 하는 일이 다른 폴더 것이면 그 폴더로(app/area.py)
+  const areaOf = (w) => w.folder;   // 켠 자리대로 — 본사에서 하는 것은 본사, 애드찐은 애드찐, 주식은 주식(준범 12/30 23:21). 하는 일로 옮기던 area 는 안 쓴다
   const SHUT_KEY = "zz_shut"; let shutFolders = new Set(); try { shutFolders = new Set([].concat(JSON.parse(localStorage.getItem(SHUT_KEY) || "[]"))); } catch (e) { /* 깨졌으면 다 펼친다 */ }
   const RECENT_MS = 24 * 3600000, openGroups = new Set();
   const lastAt = (w) => { const t = tails[w.name]; return Math.max(new Date((t && t.at) || 0).getTime() || 0, new Date(w.sum_at || 0).getTime() || 0); };
