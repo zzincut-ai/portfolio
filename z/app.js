@@ -37,7 +37,7 @@
   const folderTitle = (f) => { const m = menu && menu.folders.find((x) => x.folder === f); if (m) return m.title; const r = rooms.find((x) => x.folder === f); return r ? r.title : f; };
 
   // 아래로 당겨 새로 고쳐도 보던 자리 그대로 (앱을 완전히 껐다 켜면 처음부터)
-  const HERE_KEY = "zz_here", TABS = ["wins", "cal", "grant", "board"];
+  const HERE_KEY = "zz_here", TABS = ["wins", "mail", "cal", "grant", "board"];
   function keepHere() { try { if (uid) sessionStorage.setItem(HERE_KEY, JSON.stringify({ tab, chat })); else sessionStorage.removeItem(HERE_KEY); } catch (e) { /* 못 적으면 처음 화면으로 갈 뿐 */ } }
   function backHere() {
     let was = {};
@@ -47,7 +47,7 @@
     if (c && ((c.kind === "win" && typeof c.name === "string") || (c.kind === "room" && c.room && c.room.id) || (c.kind === "new" && c.folder))) chat = c;
     if (history.state && history.state.sheet) history.replaceState(null, "");   // 넣기 칸은 새로 고치면 닫힌다
     if (location.hash === "#card") { tab = "wins"; chat = null; history.replaceState(null, "", location.pathname + location.search); }   // 「올릴까?」 알림을 누르고 들어옴
-    if (location.hash === "#grant" || location.hash === "#board") { tab = location.hash.slice(1); chat = null; history.replaceState(null, "", location.pathname + location.search); }   // 지원사업 · 메일 알림을 누르고 들어옴
+    if (location.hash === "#grant" || location.hash === "#board" || location.hash === "#mail") { tab = location.hash.slice(1); chat = null; history.replaceState(null, "", location.pathname + location.search); }   // 지원사업 · 메일 알림을 누르고 들어옴
     if (location.hash.startsWith("#cal")) { tab = "cal"; chat = null; try { aimCal(decodeURIComponent(location.hash.slice(5))); } catch (e) { /* 깨진 주소면 그냥 달력 */ } history.replaceState(null, "", location.pathname + location.search); }   // 알림을 누르고 들어옴 — 다음 새로 고침까지 달력에 붙잡지 않게 지운다
   }
 
@@ -64,7 +64,7 @@
     uid = data.session ? data.session.user.id : null;
     const inChat = !!uid && !!chat, home = !!uid && !chat;
     keepHere();
-    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-grant", home && tab === "grant"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") { show("calsheet", false); dropPop(); } if (!uid) { calReset(); cards = null; cardsAt = null; cardWord = ""; cardBusy = ""; drawCards(); }
+    show("v-login", !uid); show("v-wins", home && tab === "wins"); show("v-board", home && tab === "board"); show("v-grant", home && tab === "grant"); show("v-mail", home && tab === "mail"); show("v-cal", home && tab === "cal"); if (!home || tab !== "cal") { show("calsheet", false); dropPop(); } if (!uid) { calReset(); cards = null; cardsAt = null; cardWord = ""; cardBusy = ""; drawCards(); }
     show("v-chat", inChat); show("composer", inChat); show("tabs", home); show("strip", inChat && chat.kind === "win");
     show("back", inChat); show("mark", !inChat); show("out", home); show("pc", home); show("sub", inChat && chat.kind === "win");
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
@@ -106,7 +106,7 @@
 
   // ── 첫 화면: 폴더 → 켜진 창 ──
   function drawHome() {
-    if (tab === "wins") { drawMine(); drawFolders(); loadCards(); } else if (tab === "cal") loadCal(); else if (tab === "grant") loadGrants(); else loadTodos();
+    if (tab === "wins") { drawMine(); drawFolders(); loadCards(); } else if (tab === "cal") loadCal(); else if (tab === "grant") loadGrants(); else if (tab === "mail") loadMails(); else loadTodos();
   }
 
   // 창 하나 = 무슨 일 · 지금 · 네가 할 것. 정리가 아직 없으면 마지막 말 한 줄을 대신 보여 준다
@@ -351,6 +351,66 @@
     fold("old", "날짜 지난 것", todos.old, todos.n.old);
   }
 
+  // ── 메일 (14차): 온 메일마다 우리가 어디까지 해 놨는지. 보내는 것은 준범이 지문으로만 ──
+  let mails = null, mailsAt = null; const mailOpen = new Set();
+  async function loadMails() {
+    const head = await db.from("zz_app_window_tail").select("at").eq("name", "mail.book").maybeSingle();
+    if (head.error) return;
+    if (!head.data) { mails = null; drawMails(); return; }
+    if (head.data.at !== mailsAt || !mails) {
+      const full = await db.from("zz_app_window_tail").select("turns,at").eq("name", "mail.book").maybeSingle();
+      if (full.data && Array.isArray(full.data.turns) && full.data.turns[0]) { mails = full.data.turns[0]; mailsAt = full.data.at; }
+    }
+    if (tab === "mail" && !chat) drawMails();
+  }
+  const mailBusy = new Map();
+  function mailSay(text, undo) { const b = $("mail-say"); b.replaceChildren(); if (text) { b.append(document.createTextNode(text)); if (undo) { const u = el("button", "undo", "되돌리기"); u.type = "button"; u.addEventListener("click", () => mailSend(undo, "undo")); b.append(u); } } show("mail-say", !!text); }
+  async function mailSend(m, op) {
+    if (mailBusy.has(m.k)) return;
+    mailBusy.set(m.k, op === "undo" ? "되돌리는 중" : "적는 중"); mailSay(""); drawMails();
+    const sent = await sendCal("cal-mail", { op, k: m.k });
+    if (sent.error) { mailBusy.delete(m.k); mailSay(sent.error); drawMails(); return; }
+    watchCal({ id: sent.id, title: m.ask }, (s) => { if (s) mailSay(s === "off" ? "PC가 켜지면 적혀" : "아직 적는 중이야"); }, async (ok, note) => {
+      mailBusy.delete(m.k); if (ok) mailsAt = null; mailSay(ok ? "「" + m.who + "」 — " + (op === "undo" ? "되돌렸어" : op === "open" ? "안 끝난 것으로 옮겼어" : "끝난 것으로 옮겼어") : "못 적었어 — " + note, ok && op === "done" ? m : null);
+      if (tab === "mail" && !chat) await loadMails();
+    });
+  }
+  function mailCard(m, kind) {
+    const c = el("div", "ml " + kind), from = el("div", "from"), part = (t) => c.append(el("h4", "", t)), busy = mailBusy.get(m.k), late = m.d ? Math.round((utc(m.d) - utc(todayKey())) / 86400000) : 99;
+    from.append(el("b", "", m.who), el("span", "", m.w)); if (m.d) from.append(el(late <= 3 ? "i" : "span", "", late < 0 ? -late + "일 지남" : late === 0 ? "오늘까지" : late === 1 ? "내일까지" : shortDay(m.d) + "까지")); c.append(from, el("h3", "", m.ask));
+    if (m.x) c.append(el("p", "warn", m.x === 2 ? "메일 주소가 이상해. 그곳이 맞는지 전화로 먼저 확인해." : "돈이나 비밀번호 얘기가 있어. 보낸 곳이 맞는지 먼저 확인해."));
+    if (m.t && kind !== "ready") { part("할 것"); c.append(el("p", "", m.t)); }
+    if ((m.b || []).length) { part("앞서 부탁한 것도 봐"); for (const s of m.b) c.append(el("p", "", s)); }
+    if (m.n && !m.s) { part("네가 정할 것"); c.append(el("p", "", m.n)); }
+    if ((m.l || []).length) { part(m.s ? "이렇게 해 놨어" : "순서"); const ul = el("ul"); for (const s of m.l) ul.append(el("li", "", s)); c.append(ul); }
+    if (m.r) {
+      const open = mailOpen.has(m.k), l = el("div", "letter" + (open ? "" : " cut"), m.r), b = el("button", "all", open ? "접기" : "답장 글 다 보기"); b.type = "button"; b.addEventListener("click", () => { if (open) mailOpen.delete(m.k); else mailOpen.add(m.k); drawMails(); });
+      part(m.s ? "보낼 글" : "써 둔 답장 글"); c.append(l, b);
+    }
+    for (const f of m.f || []) { const b = el("div", "file"); b.append(el("span", "", f.n), el("b", "", f.s)); c.append(b); }
+    const acts = el("div", "acts");
+    if (m.r) { const b = el("button", "go", "답장 글 복사"); b.type = "button"; b.addEventListener("click", () => copyText(m.r, b)); acts.append(b); }
+    const e = el("button", "", busy || "끝났어"); e.type = "button"; e.disabled = !!busy; e.addEventListener("click", () => mailSend(m, "done")); acts.append(e); c.append(acts);
+    return c;
+  }
+  const mailFold = new Set();
+  function drawMails() {
+    const box = $("mails"), g = mails; box.replaceChildren();
+    if (!g) { box.append(el("div", "empty", "아직 안 올라왔어. PC가 켜져 있으면 곧 올라와.")); return; }
+    const L = (k) => (Array.isArray(g[k]) ? g[k] : []);
+    for (const [k, title, side] of [["ready", "확인하고 보내", "다 해 놨어"], ["ask", "네가 할 것", ""]]) {
+      if (!L(k).length) continue;
+      const s = el("div", "sec"); s.append(el("b", "", title + " " + L(k).length)); if (side) s.append(el("span", "", side)); box.append(s);
+      for (const m of L(k)) box.append(mailCard(m, k));
+    }
+    if (!L("ready").length && !L("ask").length) box.append(el("div", "empty", "지금 네가 대응할 메일은 없어."));
+    for (const [k, title] of [["wait", "답을 기다리는 것"], ["know", "알아 두거나 챙길 것"], ["done", "끝난 것"]]) {
+      if (!L(k).length) continue;
+      const open = mailFold.has(k), f = el("button", "foldrow"); f.type = "button"; f.append(el("span", "", title + " " + L(k).length), el("span", "", open ? "접기" : "펼치기")); f.addEventListener("click", () => { if (open) mailFold.delete(k); else mailFold.add(k); drawMails(); }); box.append(f);
+      if (open) for (const m of L(k)) { const c = el("div", "td"), by = el("div", "by"); c.append(el("div", "t", m.ask)); by.append(el("span", "", m.who), el("span", "", m.w)); if (m.d) by.append(el("span", "", shortDay(m.d) + "까지")); c.append(by); if (m.t && k !== "done") c.append(el("div", "more-t", m.t)); if (m.p) c.append(el("div", "more-t", (k === "done" ? "끝난 근거: " : "우리 기록: ") + m.p)); if (k === "done" && m.o) { const a = el("div", "acts"), b = el("button", "", mailBusy.get(m.k) || "아직 안 끝났어"); b.type = "button"; b.disabled = mailBusy.has(m.k); b.addEventListener("click", () => mailSend(m, "open")); a.append(b); c.append(a); } box.append(c); }
+    }
+  }
+
   // ── 지원사업 (12차): PC가 07:00 에 찾아 둔 것을 네 칸으로 — 할 것 · 공고 · 입찰 · 소식. 보기만 한다(「했어」는 정할 것 칸에서) ──
   let grants = null, grantsAt = null, gPart = "todo", gOpen = "";
   const gFold = new Set(), WEB = /^https?:\/\//;
@@ -454,7 +514,7 @@
   function drawSay() { const text = calFails.map((f) => f.text).concat(calMsg).filter(Boolean).join("\n"); $("cal-say").textContent = text; show("cal-say", !!text); }
   function calSay(text) { calMsg = text; drawSay(); }
   function calFail(id, text) { if (!calFails.some((f) => f.id === id)) calFails.push({ id, text }); drawSay(); }
-  function calReset() { grants = null; grantsAt = null; gOpen = ""; todos = null; todosAt = null; todoBusy.clear(); todoOpen = todoForm = ""; resetRead(); adding = false; book = null; bookAt = null; calDrawn = ""; calWait = false; deleting.clear(); calGen++; watching.clear(); calFails = []; calSay(""); picked = todayKey(); month = picked.slice(0, 7); }
+  function calReset() { mails = null; mailsAt = null; mailBusy.clear(); grants = null; grantsAt = null; gOpen = ""; todos = null; todosAt = null; todoBusy.clear(); todoOpen = todoForm = ""; resetRead(); adding = false; book = null; bookAt = null; calDrawn = ""; calWait = false; deleting.clear(); calGen++; watching.clear(); calFails = []; calSay(""); picked = todayKey(); month = picked.slice(0, 7); }
 
   // 답을 못 본 달력 글은 폰에 적어 둔다 — 앱을 닫았다 열어도 다시 지켜보게
   function waitList() { try { const a = JSON.parse(localStorage.getItem(WAIT_KEY) || "[]"); return Array.isArray(a) ? a.filter((w) => w && w.id && w.title) : []; } catch (e) { return []; } }
@@ -1229,7 +1289,7 @@
     bar.addEventListener("touchend", end); bar.addEventListener("touchcancel", end);
   }
   backHere();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { const d = e.data; if (!uid || !(d === "cal" || (d && d.cal))) return; chat = null; if (d.g === "card") { tab = "wins"; cardsAt = null; route(); return; } if (d.g === "grant" || d.g === "board") { tab = d.g; route(); return; } tab = "cal"; if (d.cal) aimCal(d.g); calDrawn = ""; route(); });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { const d = e.data; if (!uid || !(d === "cal" || (d && d.cal))) return; chat = null; if (d.g === "card") { tab = "wins"; cardsAt = null; route(); return; } if (d.g === "grant" || d.g === "board" || String(d.g).startsWith("mail")) { tab = String(d.g).startsWith("mail") ? "mail" : d.g; route(); return; } tab = "cal"; if (d.cal) aimCal(d.g); calDrawn = ""; route(); });
   $("cal-say").addEventListener("click", () => { calFails = []; calSay(""); });
   $("cf-close").addEventListener("click", closeSheet);
   $("calsheet").addEventListener("click", (e) => { if (e.target === $("calsheet")) closeSheet(); });

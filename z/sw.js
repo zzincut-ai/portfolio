@@ -22,7 +22,7 @@ self.addEventListener("notificationclick", (e) => {
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => new URL(c.url).pathname.startsWith(new URL(self.registration.scope).pathname));
     const g = (e.notification.data && e.notification.data.g) || "";
-    if (!open) return self.clients.openWindow(g === "card" || g === "grant" || g === "board" ? "./#" + g : "./#cal=" + encodeURIComponent(g));   // 그 일정까지 바로 연다
+    if (!open) return self.clients.openWindow(g === "card" || g === "grant" || g === "board" ? "./#" + g : g.startsWith("mail") ? "./#mail" : "./#cal=" + encodeURIComponent(g));   // 그 일정까지 바로 연다
     open.postMessage({ cal: 1, g });
     return open.focus();
   }));
