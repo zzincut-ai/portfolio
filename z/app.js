@@ -1048,7 +1048,7 @@
   }
 
   function head() {
-    drawPick(); show("off", chat.kind === "win" && !!winOf(chat.name) && !winOf(chat.name).asleep);
+    drawPick(); show("off", chat.kind === "win" && !!winOf(chat.name)); if (winOf(chat.name)) $("off").textContent = winOf(chat.name).asleep ? "목록에서 빼기" : "끄기";
     if (chat.kind === "new") { show("brief", false); show("working", !!chat.sent); $("title").textContent = "새로 켜기"; $("sub").replaceChildren(); if (!picks.length) $("text").placeholder = "시킬 일을 적어"; show("privbox", false); $("private").checked = false; return; }
     if (chat.kind === "room") { show("brief", false); show("working", false); $("title").textContent = chat.room.title; $("text").placeholder = "지시나 물음을 적어"; show("privbox", true); return; }
     const w = winOf(chat.name);
@@ -1379,6 +1379,7 @@
   $("off").addEventListener("click", async () => {   // 오르카처럼 한 번 더 묻는다. PC도 끄기 바로 앞에서 다시 본다
     const w = chat && chat.kind === "win" && winOf(chat.name); if (!w) return;
     if (pcOld) { $("state").textContent = "PC가 꺼져 있어서 못 꺼"; return; }
+    if (w.asleep) { if (confirm("「" + label(w) + "」\n목록에서 뺄까?\n\n대화 기록은 PC에 남아 있어.")) { await post("text", "⏻ 목록에서 빼기"); $("back").click(); } return; }
     const why = w.busy ? "지금 일하는 중이야. 끄면 하던 일이 중간에 멈춰." : w.back ? "뒤에서 도는 일이 있어. 끄면 그 일도 같이 멈춰." : "대화는 남아서 나중에 이어 갈 수 있어.";
     if (!confirm("「" + label(w) + "」\n진짜 꺼도 돼?\n\n" + why)) return;
     await post("text", w.busy || w.back ? "⏻ 그래도 끄기" : "⏻ 끄기");
