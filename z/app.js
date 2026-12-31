@@ -1343,7 +1343,13 @@
   $("out").addEventListener("click", async () => { await db.auth.signOut(); chat = null; rooms = []; route(); });
   $("back").addEventListener("click", () => { if (history.state && history.state.chat) history.back(); else { chat = null; route(); } });
   window.addEventListener("popstate", () => { if (chat) { chat = null; route(); } });   // 폰 뒤로 가기·화면 ‹ 둘 다 여기로
-  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; route(); }));
+  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.tab === "jj") {   // 12/31 찐찐 — 우리 엔진 찐찐 1차작과 말하는 방(PC 일꾼이 노트북의 찐찐에게 묻는다)
+      const r = rooms.find((x) => x.folder === "찐찐");
+      if (r) openChat({ kind: "room", room: r }); else $("state").textContent = "찐찐 방을 아직 못 읽었어 — 잠깐 뒤에 다시";
+      return;
+    }
+    tab = b.dataset.tab; route(); }));
   window.addEventListener("popstate", () => { resetRead(); show("calsheet", false); dropPop(); });   // 폰 뒤로 가기 = 넣기 칸 · 일정 창 닫기
   $("cal-prev").addEventListener("click", () => moveMonth(-1));
   $("cal-next").addEventListener("click", () => moveMonth(1));
